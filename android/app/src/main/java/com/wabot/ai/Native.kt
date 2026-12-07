@@ -9,4 +9,5 @@ object Native {
     external fun startWhatsApp(dataDir: String, phone: String)
     external fun stopWhatsApp()
     external fun waStatus(): String
+    external fun waDebug(): String
 }

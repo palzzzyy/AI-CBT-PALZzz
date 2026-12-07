@@ -27,6 +27,14 @@ pub fn status() -> String {
     STATUS.lock().unwrap().clone()
 }
 
+static DEBUG: Lazy<Mutex<String>> = Lazy::new(|| Mutex::new(String::new()));
+pub fn set_debug(s: impl Into<String>) {
+    *DEBUG.lock().unwrap() = s.into();
+}
+pub fn debug() -> String {
+    DEBUG.lock().unwrap().clone()
+}
+
 pub async fn run(data_dir: String, phone: String) -> anyhow::Result<()> {
     set_status("STARTING");
     let phone = phone.trim().trim_start_matches('+').to_string();
@@ -56,16 +64,23 @@ pub async fn run(data_dir: String, phone: String) -> anyhow::Result<()> {
                     Event::Connected(_) => set_status("CONNECTED"),
                     Event::Message(msg, info) => {
                         let src = &info.source;
-                        if src.is_group || !src.is_from_me {
+                        let text_opt = msg.text_content().map(|t| t.trim().to_string());
+                        set_debug(format!(
+                            "chat={:?} | sender={:?} | dariSaya={} | grup={} | adaTeks={}",
+                            src.chat, src.sender, src.is_from_me, src.is_group, text_opt.is_some()
+                        ));
+                        if src.is_group {
                             return;
                         }
-                        // hanya chat ke diri sendiri
-                        let self_chat = src.chat.user == own || src.chat.user == src.sender.user;
+                        // hanya chat ke diri sendiri:
+                        // (a) chat = nomor sendiri, atau (b) pesan dari saya ke chat yang pengirimnya sama
+                        let self_chat = src.chat.user == own
+                            || (src.is_from_me && src.chat.user == src.sender.user);
                         if !self_chat {
                             return;
                         }
-                        let text = match msg.text_content() {
-                            Some(t) => t.trim().to_string(),
+                        let text = match text_opt {
+                            Some(t) => t,
                             None => return,
                         };
                         if text.is_empty() || text.starts_with(MARK.trim()) {

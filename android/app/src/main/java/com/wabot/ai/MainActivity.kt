@@ -1,8 +1,17 @@
 package com.wabot.ai
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.Typeface
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -10,74 +19,576 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Editable
+import android.text.InputFilter
 import android.text.InputType
-import android.view.ViewGroup
-import android.widget.Button
+import android.text.TextWatcher
+import android.text.method.PasswordTransformationMethod
+import android.view.Gravity
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.view.WindowManager
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : Activity() {
     private val fields = ArrayList<EditText>()
     private lateinit var phone: EditText
-    private lateinit var status: TextView
+    private lateinit var session: Auth.Session
+
+    // tampilan status
+    private lateinit var dot: View
+    private lateinit var badge: TextView
+    private lateinit var statusTitle: TextView
+    private lateinit var statusDetail: TextView
+    private lateinit var codeBox: LinearLayout
+    private lateinit var codeText: TextView
+    private lateinit var debugBox: LinearLayout
+    private lateinit var debugText: TextView
+    private var pulse: ObjectAnimator? = null
+    private var lastState = ""
+
     private val ui = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
         override fun run() { refreshStatus(); ui.postDelayed(this, 1500) }
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = Ui.dp(this, v)
+
+    private class Prov(val tag: String, val name: String, val hint: String, val color: Int, val initial: String)
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        session = Auth.current(this) ?: run { goLogin(); return }
+        window.statusBarColor = Ui.BG
+        window.navigationBarColor = Ui.BG
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(24), dp(16), dp(24))
+            setPadding(dp(16), dp(20), dp(16), dp(28))
         }
-        col.addView(TextView(this).apply { text = "WA Bot AI"; textSize = 24f })
-        col.addView(TextView(this).apply {
-            text = "Isi API Key (disimpan hanya di HP ini)."
-            setPadding(0, dp(4), 0, dp(12))
+        col.addView(buildHeader())
+        col.addView(buildStatusCard())
+        col.addView(buildApiCard())
+        col.addView(buildPhoneCard())
+        if (session.isAdmin) col.addView(buildAdminCard())
+        col.addView(buildControls())
+
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Ui.BG)
+            isFillViewport = true
+            addView(col)
         })
-
-        val hints = listOf("V1 - Groq (gsk_...)", "V2 - Gemini (AQ.../AIza...)", "V3 - Cohere", "V4 - OpenRouter (sk-or-...)")
-        hints.forEachIndexed { i, h ->
-            val e = EditText(this).apply {
-                hint = h
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                setText(Store.get(this@MainActivity, "k${i + 1}"))
-                setSingleLine()
-            }
-            fields.add(e); col.addView(e)
-        }
-        phone = EditText(this).apply {
-            hint = "Nomor WhatsApp kamu (mis. 628123456789)"
-            inputType = InputType.TYPE_CLASS_PHONE
-            setText(Store.get(this@MainActivity, "phone"))
-        }
-        col.addView(phone)
-
-        fun btn(t: String, f: () -> Unit) = Button(this).apply {
-            text = t; setOnClickListener { f() }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-
-        col.addView(btn("Simpan") { save(); toast("Tersimpan") })
-        col.addView(btn("1) Mulai Bot WhatsApp") { startBot() })
-        col.addView(btn("Hentikan Bot WhatsApp") { stopService(Intent(this, BotService::class.java)) })
-        col.addView(btn("2) Jendela Mengambang + Scan") { startOverlay() })
-
-        status = TextView(this).apply { setPadding(0, dp(16), 0, 0); textSize = 15f }
-        col.addView(status)
-
-        setContentView(ScrollView(this).apply { addView(col) })
+        animateIn(col)
 
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
     }
+
+    // ------------------------------------------------------------------ UI
+
+    private fun animateIn(col: LinearLayout) {
+        for (i in 0 until col.childCount) {
+            val v = col.getChildAt(i)
+            v.alpha = 0f
+            v.translationY = Ui.dpf(this, 16f)
+            v.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(350).start()
+        }
+    }
+
+    private fun greeting(): String {
+        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return when {
+            h < 11 -> "Selamat pagi"
+            h < 15 -> "Selamat siang"
+            h < 18 -> "Selamat sore"
+            else -> "Selamat malam"
+        }
+    }
+
+    private fun versionName(): String = try {
+        @Suppress("DEPRECATION")
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
+    } catch (_: Exception) { "1.0" }
+
+    private fun buildHeader(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.gradient(this@MainActivity, Color.parseColor("#4C3BCF"), Color.parseColor("#0E7490"), 24)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            elevation = Ui.dpf(this@MainActivity, 4f)
+            layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { bottomMargin = dp(14) }
+        }
+        val radius = Ui.dpf(this, 14f)
+        val icon = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radius)
+                }
+            }
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60)).apply { rightMargin = dp(14) }
+        }
+        box.addView(icon)
+
+        val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        textCol.addView(Ui.text(this, "WA Bot AI", 23f, Ui.TEXT, true))
+        textCol.addView(Ui.text(this, "${greeting()}, ${session.username}", 13.5f, Color.WHITE, true).apply {
+            setPadding(0, dp(2), 0, 0)
+        })
+        textCol.addView(Ui.text(
+            this, if (session.isAdmin) "OWNER🎖️" else "User", 12.5f,
+            if (session.isAdmin) Color.parseColor("#FBBF24") else Color.parseColor("#E2E8F0"), true
+        ))
+        if (!session.isAdmin) {
+            textCol.addView(Ui.text(this, "Berlaku sampai: ${fmt(session.expiresAt)}", 11.5f, Color.parseColor("#CBD5E1")))
+        }
+        textCol.addView(View(this), LinearLayout.LayoutParams(Ui.MATCH, dp(8)))
+        val badges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        badges.addView(Ui.pill(this, "v${versionName()}", Ui.TEXT))
+        badges.addView(Ui.pill(this, "4 AI TERPADU", Ui.SECONDARY).apply {
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dp(8) })
+        textCol.addView(badges)
+        box.addView(textCol, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        box.addView(Ui.text(this, "Keluar", 12.5f, Color.WHITE, true).apply {
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Color.parseColor("#33000000"), 14, Color.parseColor("#55FFFFFF"), 1), 14)
+            isClickable = true
+            setOnClickListener { logout() }
+            Ui.pressable(this)
+        }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dp(8) })
+        return box
+    }
+
+    private fun buildStatusCard(): View {
+        val card = Ui.card(this)
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dot = View(this).apply {
+            background = Ui.round(this@MainActivity, Ui.ERR, 6)
+            layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply { rightMargin = dp(10) }
+        }
+        top.addView(dot)
+        top.addView(Ui.text(this, "Status WhatsApp", 13f, Ui.TEXT2, true), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        badge = Ui.pill(this, "OFFLINE", Ui.ERR)
+        top.addView(badge)
+        card.addView(top)
+
+        statusTitle = Ui.text(this, "Bot belum berjalan", 19f, Ui.TEXT, true).apply { setPadding(0, dp(12), 0, 0) }
+        card.addView(statusTitle)
+        statusDetail = Ui.text(this, "", 13.5f, Ui.TEXT2).apply {
+            setPadding(0, dp(6), 0, 0)
+            setLineSpacing(0f, 1.15f)
+            setTextIsSelectable(true)
+        }
+        card.addView(statusDetail)
+
+        // kotak kode tautan (hanya tampil saat kode tersedia)
+        codeBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+            background = Ui.round(this@MainActivity, Ui.BG2, 16, Ui.PRIMARY, 2)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(14) }
+        }
+        codeBox.addView(Ui.text(this, "KODE TAUTAN", 11f, Ui.TEXT2, true))
+        codeText = Ui.text(this, "", 28f, Ui.TEXT, true).apply {
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            letterSpacing = 0.12f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(4))
+            setTextIsSelectable(true)
+        }
+        codeBox.addView(codeText)
+        codeBox.addView(
+            Ui.button(
+                this, "Salin kode",
+                Ui.round(this, Ui.tint(Ui.PRIMARY, 0x40), 14, Ui.PRIMARY, 1), Ui.TEXT, heightDp = 42
+            ) { copyCode() }
+        )
+        card.addView(codeBox)
+
+        // pesan debug terakhir dari bot
+        debugBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = Ui.round(this@MainActivity, Ui.BG2, 14, Ui.BORDER, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(14) }
+        }
+        debugBox.addView(Ui.text(this, "Pesan terakhir diterima bot", 11.5f, Ui.TEXT2, true))
+        debugText = Ui.text(this, "", 11f, Ui.TEXT2).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(4), 0, 0)
+            setTextIsSelectable(true)
+        }
+        debugBox.addView(debugText)
+        card.addView(debugBox)
+        return card
+    }
+
+    private fun buildApiCard(): View {
+        val card = Ui.card(this)
+        card.addView(Ui.text(this, "Konfigurasi API", 16f, Ui.TEXT, true))
+        card.addView(Ui.text(this, "Isi API Key (disimpan hanya di HP ini).", 12.5f, Ui.TEXT2).apply {
+            setPadding(0, dp(2), 0, dp(6))
+        })
+
+        val provs = listOf(
+            Prov("V1", "Groq", "gsk_...", Color.parseColor("#F55036"), "G"),
+            Prov("V2", "Gemini", "AQ... / AIza...", Color.parseColor("#4285F4"), "G"),
+            Prov("V3", "Cohere", "API Key Cohere", Color.parseColor("#39D3B0"), "C"),
+            Prov("V4", "OpenRouter", "sk-or-...", Color.parseColor("#8B5CF6"), "O")
+        )
+        provs.forEachIndexed { i, p -> card.addView(buildProviderRow(i, p)) }
+        return card
+    }
+
+    private fun buildProviderRow(i: Int, p: Prov): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(12) }
+        }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(Ui.text(this, p.initial, 14f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.round(this@MainActivity, p.color, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10) }
+        })
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        names.addView(Ui.text(this, "${p.tag} · ${p.name}", 14f, Ui.TEXT, true))
+        names.addView(Ui.text(this, p.hint, 11.5f, Ui.HINT))
+        head.addView(names, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        val state = Ui.pill(this, "KOSONG", Ui.HINT)
+        head.addView(state)
+        row.addView(head)
+
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(8) }
+        }
+        val e = EditText(this).apply {
+            hint = "Tempel API Key ${p.name}"
+            setHintTextColor(Ui.HINT)
+            setTextColor(Ui.TEXT)
+            textSize = 13.5f
+            typeface = Typeface.MONOSPACE
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            transformationMethod = PasswordTransformationMethod.getInstance()
+            background = Ui.inputBg(this@MainActivity)
+            setPadding(dp(14), 0, dp(14), 0)
+            setText(Store.get(this@MainActivity, "k${i + 1}"))
+        }
+        inputRow.addView(e, LinearLayout.LayoutParams(0, dp(48), 1f))
+
+        var shown = false
+        val eye = Ui.text(this, "Tampil", 12f, Ui.ACCENT, true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Ui.BG2, 14, Ui.BORDER, 1), 14)
+            isClickable = true
+            setOnClickListener {
+                shown = !shown
+                e.transformationMethod = if (shown) null else PasswordTransformationMethod.getInstance()
+                e.setSelection(e.text.length)
+                text = if (shown) "Sembunyi" else "Tampil"
+            }
+            Ui.pressable(this)
+        }
+        inputRow.addView(eye, LinearLayout.LayoutParams(dp(76), dp(48)).apply { leftMargin = dp(8) })
+        row.addView(inputRow)
+
+        fun refreshPill() {
+            if (e.text.isNullOrBlank()) Ui.setPill(this, state, "KOSONG", Ui.HINT)
+            else Ui.setPill(this, state, "TERISI", Ui.OK)
+        }
+        refreshPill()
+        e.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { refreshPill() }
+        })
+
+        fields.add(e)
+        return row
+    }
+
+    private fun buildPhoneCard(): View {
+        val card = Ui.card(this)
+        card.addView(Ui.text(this, "Nomor WhatsApp", 16f, Ui.TEXT, true))
+        phone = EditText(this).apply {
+            hint = "628123456789"
+            setHintTextColor(Ui.HINT)
+            setTextColor(Ui.TEXT)
+            textSize = 16f
+            inputType = InputType.TYPE_CLASS_PHONE
+            background = Ui.inputBg(this@MainActivity)
+            setPadding(dp(14), 0, dp(14), 0)
+            setText(Store.get(this@MainActivity, "phone"))
+            layoutParams = LinearLayout.LayoutParams(Ui.MATCH, dp(50)).apply { topMargin = dp(10) }
+        }
+        card.addView(phone)
+        card.addView(Ui.text(this, "Format: kode negara tanpa tanda +, tanpa spasi atau strip. Contoh: 628123456789", 12f, Ui.TEXT2).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
+        return card
+    }
+
+    private fun buildControls(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(Ui.text(this, "Kontrol Bot", 16f, Ui.TEXT, true).apply { setPadding(dp(4), 0, 0, dp(2)) })
+
+        box.addView(
+            Ui.button(this, "💾  Simpan", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT) {
+                save(); toast("Tersimpan")
+            }
+        )
+        box.addView(
+            Ui.button(this, "🚀  Mulai Bot WhatsApp", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Color.WHITE, heightDp = 56) {
+                startBot()
+            }
+        )
+        box.addView(
+            Ui.button(this, "⏹  Hentikan Bot WhatsApp", Ui.round(this, Ui.tint(Ui.ERR, 0x1A), 16, Ui.ERR, 1), Ui.ERR) {
+                stopService(Intent(this, BotService::class.java))
+            }
+        )
+        box.addView(
+            Ui.button(this, "🔄  Tautkan Ulang (Reset Sesi WhatsApp)", Ui.round(this, Ui.CARD, 16, Ui.ACCENT, 1), Ui.ACCENT) {
+                confirmReset()
+            }
+        )
+        box.addView(
+            Ui.button(this, "🔍  Jendela Mengambang + Scan", Ui.gradient(this, Ui.ACCENT, Ui.PRIMARY, 16), Color.WHITE, heightDp = 56) {
+                startOverlay()
+            }
+        )
+        return box
+    }
+
+    private fun copyCode() {
+        val code = codeText.text.toString()
+        if (code.isEmpty()) return
+        val cm = getSystemService(ClipboardManager::class.java)
+        cm.setPrimaryClip(ClipData.newPlainText("kode tautan", code))
+        toast("Kode disalin")
+    }
+
+    // ------------------------------------------------------------ akun & admin
+
+    private fun goLogin() {
+        startActivity(Intent(this, LoginActivity::class.java))
+        finish()
+    }
+
+    private fun logout() {
+        stopService(Intent(this, BotService::class.java))
+        stopService(Intent(this, OverlayService::class.java))
+        Auth.logout(this)
+        goLogin()
+    }
+
+    private fun fmt(ms: Long): String =
+        if (ms == 0L) "Permanen"
+        else SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID")).format(Date(ms))
+
+    private fun copyText(label: String, s: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, s))
+        toast("Disalin")
+    }
+
+    private val EXP = arrayOf(
+        "1 Hari", "2 Hari", "1 Minggu", "2 Minggu", "1 Bulan", "2 Bulan", "3 Bulan",
+        "4 Bulan", "5 Bulan", "1 Tahun", "Permanen", "Custom"
+    )
+    private var expIdx = 0
+    private var customExpiry = 0L
+    private var lastShare = ""
+    private lateinit var adminUser: EditText
+    private lateinit var expBtn: TextView
+    private lateinit var resultBox: LinearLayout
+    private lateinit var resultText: TextView
+    private lateinit var histBox: LinearLayout
+
+    private fun expiryFor(idx: Int): Long {
+        if (idx == 10) return 0L
+        if (idx == 11) return customExpiry
+        val c = Calendar.getInstance()
+        when (idx) {
+            0 -> c.add(Calendar.DAY_OF_YEAR, 1)
+            1 -> c.add(Calendar.DAY_OF_YEAR, 2)
+            2 -> c.add(Calendar.DAY_OF_YEAR, 7)
+            3 -> c.add(Calendar.DAY_OF_YEAR, 14)
+            4 -> c.add(Calendar.MONTH, 1)
+            5 -> c.add(Calendar.MONTH, 2)
+            6 -> c.add(Calendar.MONTH, 3)
+            7 -> c.add(Calendar.MONTH, 4)
+            8 -> c.add(Calendar.MONTH, 5)
+            9 -> c.add(Calendar.YEAR, 1)
+        }
+        return c.timeInMillis
+    }
+
+    private fun updateExpBtn() {
+        expBtn.text = if (expIdx == 11 && customExpiry > 0) "Masa berlaku: Custom (sampai ${fmt(customExpiry)})"
+        else "Masa berlaku: ${EXP[expIdx]}  ▾"
+    }
+
+    private fun pickExpiry() {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Masa berlaku KEY")
+            .setItems(EXP) { _, which ->
+                expIdx = which
+                if (which == 11) pickCustomDate() else updateExpBtn()
+            }
+            .show()
+    }
+
+    private fun pickCustomDate() {
+        val t = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
+        DatePickerDialog(
+            this, android.R.style.Theme_Material_Dialog_Alert,
+            { _, y, m, d ->
+                val c = Calendar.getInstance()
+                c.set(y, m, d, 23, 59, 59)
+                c.set(Calendar.MILLISECOND, 0)
+                customExpiry = c.timeInMillis
+                updateExpBtn()
+            },
+            t.get(Calendar.YEAR), t.get(Calendar.MONTH), t.get(Calendar.DAY_OF_MONTH)
+        ).apply { datePicker.minDate = System.currentTimeMillis() - 1000 }.show()
+    }
+
+    private fun createUserKey() {
+        val name = adminUser.text.toString().trim()
+        if (name.length < 3) { toast("Username minimal 3 karakter"); return }
+        if (name.equals(Auth.ADMIN_NAME, ignoreCase = true)) { toast("Username itu dipakai Owner"); return }
+        val exp = expiryFor(expIdx)
+        if (expIdx == 11 && exp <= System.currentTimeMillis()) { toast("Pilih tanggal kadaluarsa yang valid"); return }
+
+        val key = Auth.createKey(name, exp)
+        Auth.addHistory(this, name, exp, key)
+        lastShare = "Akun AI CBT PALZzz\nUsername: $name\nBerlaku sampai: ${fmt(exp)}\nKEY: $key"
+        resultText.text = key
+        resultBox.visibility = View.VISIBLE
+        renderHistory()
+    }
+
+    private fun smallBtn(label: String, color: Int, onClick: () -> Unit): TextView =
+        Ui.button(this, label, Ui.round(this, Ui.tint(color, 0x1A), 12, color, 1), color, heightDp = 38, onClick = onClick).apply {
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { topMargin = dp(8); rightMargin = dp(6) }
+        }
+
+    private fun buildAdminCard(): View {
+        val card = Ui.card(this)
+        card.addView(Ui.text(this, "Panel Admin", 16f, Ui.TEXT, true))
+        card.addView(Ui.text(this, "Buat KEY untuk user: isi username dan pilih masa berlaku.", 12.5f, Ui.TEXT2).apply {
+            setPadding(0, dp(2), 0, dp(6))
+        })
+
+        adminUser = EditText(this).apply {
+            hint = "Username untuk user"
+            setHintTextColor(Ui.HINT)
+            setTextColor(Ui.TEXT)
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(InputFilter.LengthFilter(24))
+            background = Ui.inputBg(this@MainActivity)
+            setPadding(dp(14), 0, dp(14), 0)
+            layoutParams = LinearLayout.LayoutParams(Ui.MATCH, dp(48)).apply { topMargin = dp(6) }
+        }
+        card.addView(adminUser)
+
+        expBtn = Ui.button(this, "Masa berlaku: ${EXP[0]}  ▾", Ui.round(this, Ui.BG2, 14, Ui.BORDER, 1), Ui.TEXT, heightDp = 48) { pickExpiry() }
+        card.addView(expBtn)
+        card.addView(Ui.button(this, "🔑  Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Color.WHITE, heightDp = 52) { createUserKey() })
+
+        resultBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = Ui.round(this@MainActivity, Ui.BG2, 16, Ui.PRIMARY, 2)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(14) }
+        }
+        resultBox.addView(Ui.text(this, "KEY BARU", 11f, Ui.TEXT2, true))
+        resultText = Ui.text(this, "", 12f, Ui.TEXT).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(6), 0, 0)
+            setTextIsSelectable(true)
+        }
+        resultBox.addView(resultText)
+        val rb = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        rb.addView(smallBtn("Salin KEY", Ui.SECONDARY) { copyText("KEY", resultText.text.toString()) })
+        rb.addView(smallBtn("Bagikan", Ui.ACCENT) {
+            startActivity(Intent.createChooser(
+                Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, lastShare), "Bagikan KEY"
+            ))
+        })
+        resultBox.addView(rb)
+        card.addView(resultBox)
+
+        card.addView(Ui.text(this, "Riwayat KEY", 14f, Ui.TEXT, true).apply { setPadding(0, dp(18), 0, 0) })
+        histBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(histBox)
+        renderHistory()
+        return card
+    }
+
+    private fun renderHistory() {
+        histBox.removeAllViews()
+        val list = Auth.history(this)
+        if (list.isEmpty()) {
+            histBox.addView(Ui.text(this, "Belum ada KEY yang dibuat.", 12.5f, Ui.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
+            return
+        }
+        val now = System.currentTimeMillis()
+        for (e in list) {
+            val valid = e.exp == 0L || e.exp > now
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.round(this@MainActivity, Ui.BG2, 14, Ui.BORDER, 1)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(8) }
+            }
+            val top = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(Ui.text(this, "${e.user} · User", 14f, Ui.TEXT, true), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+            top.addView(Ui.pill(this, if (valid) "VALID" else "EXPIRED", if (valid) Ui.OK else Ui.ERR))
+            row.addView(top)
+            row.addView(Ui.text(this, "Berlaku sampai: ${fmt(e.exp)}", 12f, Ui.TEXT2).apply { setPadding(0, dp(3), 0, 0) })
+            val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            btns.addView(smallBtn("Salin", Ui.SECONDARY) { copyText("KEY", e.key) })
+            btns.addView(smallBtn("Hapus", Ui.ERR) { Auth.removeHistory(this, e.key); renderHistory() })
+            row.addView(btns)
+            histBox.addView(row)
+        }
+    }
+
+    // --------------------------------------------------- logika (tidak diubah)
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
@@ -120,18 +631,113 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun refreshStatus() {
-        val s = try { Native.waStatus() } catch (t: Throwable) { "ERROR:${t.message}" }
-        status.text = when {
-            s.isEmpty() -> "Bot WhatsApp belum berjalan."
-            s == "STARTING" -> "Memulai..."
-            s.startsWith("CODE:") -> "Kode tautan: ${s.removePrefix("CODE:")}\n\nBuka WhatsApp > Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon, lalu masukkan kode ini."
-            s.startsWith("QR:") -> "Menunggu penautan. Gunakan kode tautan (isi nomor WhatsApp lalu mulai ulang bot)."
-            s == "CONNECTED" -> "Terhubung. Buka chat 'Kirim pesan ke diri sendiri' di WhatsApp dan ketik pertanyaanmu. Ketik /reset untuk hapus riwayat."
-            else -> s
+    private fun confirmReset() {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Tautkan ulang?")
+            .setMessage("Sesi lama dihapus dari HP ini. Aplikasi akan menutup sendiri. Setelah itu buka lagi, tekan Mulai Bot WhatsApp, lalu minta kode tautan baru.")
+            .setPositiveButton("Ya, reset") { _, _ -> resetSession() }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun resetSession() {
+        stopService(Intent(this, BotService::class.java))
+        try { Native.stopWhatsApp() } catch (_: Throwable) {}
+        filesDir.listFiles()?.filter { it.name.startsWith("whatsapp.db") }?.forEach { it.delete() }
+        toast("Sesi direset. Buka aplikasi lagi lalu tekan Mulai Bot WhatsApp.")
+        ui.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 1500)
+    }
+
+    private var startingSince = 0L
+
+    private fun applyState(state: String, badgeText: String, color: Int) {
+        Ui.setPill(this, badge, badgeText, color)
+        dot.background = Ui.round(this, color, 6)
+        if (state == lastState) return
+        lastState = state
+        pulse?.cancel()
+        dot.alpha = 1f
+        if (state == "CONNECTING") {
+            pulse = ObjectAnimator.ofFloat(dot, "alpha", 1f, 0.25f).apply {
+                duration = 800
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                start()
+            }
         }
     }
 
-    override fun onResume() { super.onResume(); ui.post(poll) }
+    private fun refreshStatus() {
+        val s = try { Native.waStatus() } catch (t: Throwable) { "ERROR:${t.message}" }
+        if (s != "STARTING") startingSince = 0L
+
+        var title: String
+        var detail: String
+        var detailColor = Ui.TEXT2
+        var code = ""
+
+        when {
+            s.isEmpty() -> {
+                applyState("OFFLINE", "OFFLINE", Ui.ERR)
+                title = "Bot belum berjalan"
+                detail = "Bot WhatsApp belum berjalan."
+            }
+            s == "STARTING" -> {
+                applyState("CONNECTING", "CONNECTING", Ui.SECONDARY)
+                if (startingSince == 0L) startingSince = System.currentTimeMillis()
+                title = "Memulai..."
+                detail = if (System.currentTimeMillis() - startingSince > 25000)
+                    "Masih memulai... Kalau kamu sudah keluar (log out) dari Perangkat Tertaut di WhatsApp, tekan 'Tautkan Ulang (Reset Sesi WhatsApp)' lalu minta kode baru."
+                else "Memulai..."
+            }
+            s.startsWith("CODE:") -> {
+                applyState("CONNECTING", "CONNECTING", Ui.SECONDARY)
+                code = s.removePrefix("CODE:")
+                title = "Menunggu penautan"
+                detail = "Kode tautan: $code\n\nBuka WhatsApp > Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon, lalu masukkan kode ini."
+            }
+            s.startsWith("QR:") -> {
+                applyState("CONNECTING", "CONNECTING", Ui.SECONDARY)
+                title = "Menunggu penautan"
+                detail = "Menunggu penautan. Gunakan kode tautan (isi nomor WhatsApp lalu mulai ulang bot)."
+            }
+            s == "CONNECTED" -> {
+                applyState("ONLINE", "ONLINE", Ui.OK)
+                title = "Terhubung"
+                detail = "Terhubung. Buka chat 'Kirim pesan ke diri sendiri' di WhatsApp dan ketik pertanyaanmu. Ketik /reset untuk hapus riwayat."
+            }
+            else -> {
+                applyState("OFFLINE", "OFFLINE", Ui.ERR)
+                title = "Terjadi masalah"
+                detail = s
+                detailColor = Ui.ERR
+            }
+        }
+
+        statusTitle.text = title
+        if (statusDetail.text.toString() != detail) statusDetail.text = detail
+        statusDetail.setTextColor(detailColor)
+
+        if (code.isNotEmpty()) {
+            if (codeText.text.toString() != code) codeText.text = code
+            codeBox.visibility = View.VISIBLE
+        } else {
+            codeBox.visibility = View.GONE
+        }
+
+        val d = try { Native.waDebug() } catch (t: Throwable) { "" }
+        if (d.isNotEmpty()) {
+            if (debugText.text.toString() != d) debugText.text = d
+            debugBox.visibility = View.VISIBLE
+        } else {
+            debugBox.visibility = View.GONE
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Auth.current(this) == null) { goLogin(); return }
+        ui.post(poll)
+    }
     override fun onPause() { ui.removeCallbacks(poll); super.onPause() }
 }

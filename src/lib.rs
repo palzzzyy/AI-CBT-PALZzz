@@ -89,3 +89,8 @@ pub extern "system" fn Java_com_wabot_ai_Native_stopWhatsApp<'l>(_env: JNIEnv<'l
 pub extern "system" fn Java_com_wabot_ai_Native_waStatus<'l>(mut env: JNIEnv<'l>, _o: JObject<'l>) -> jstring {
     out(&mut env, wa::status())
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_wabot_ai_Native_waDebug<'l>(mut env: JNIEnv<'l>, _o: JObject<'l>) -> jstring {
+    out(&mut env, wa::debug())
+}

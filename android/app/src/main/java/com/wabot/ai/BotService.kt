@@ -25,7 +25,9 @@ class BotService : Service() {
         } else {
             startForeground(1, n)
         }
+        if (Auth.current(this) == null) { stopSelf(); return START_NOT_STICKY }
         val phone = intent?.getStringExtra("phone") ?: Store.get(this, "phone")
+        NetBinder.start(this, "bot")
         Native.setConfig(Store.configJson(this))
         Native.startWhatsApp(filesDir.absolutePath, phone)
         return START_STICKY
@@ -33,6 +35,7 @@ class BotService : Service() {
 
     override fun onDestroy() {
         try { Native.stopWhatsApp() } catch (_: Throwable) {}
+        NetBinder.stop(this, "bot")
         super.onDestroy()
     }
 }
