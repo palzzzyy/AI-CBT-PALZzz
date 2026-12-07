@@ -18,17 +18,20 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@nightly
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: Build Rust core (.so)
+      - name: Build Rust core (.so) 64-bit dan 32-bit
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          cargo ndk --platform 26 -t arm64-v8a -o android/app/src/main/jniLibs build --release
+          cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -o android/app/src/main/jniLibs build --release
+
+      - name: Aktifkan ABI 32-bit di Gradle
+        run: sed -i 's/listOf("arm64-v8a")/listOf("arm64-v8a", "armeabi-v7a")/' android/app/build.gradle.kts
 
       - uses: gradle/actions/setup-gradle@v4
         with:
