@@ -22,13 +22,18 @@ object Ui {
     val BG2 get() = Theme.cur.bg2
     val CARD get() = Theme.cur.card
     val BORDER get() = Theme.cur.border
-    val PRIMARY get() = Theme.cur.primary
-    val SECONDARY get() = Theme.cur.secondary
-    val ACCENT get() = Theme.cur.secondary
+    val PRIMARY get() = Theme.accent ?: Theme.cur.primary
+    val SECONDARY get() = Theme.accent?.let { lighten(it) } ?: Theme.cur.secondary
+    val ACCENT get() = SECONDARY
     val TEXT get() = Theme.cur.text
     val TEXT2 get() = Theme.cur.text2
     val HINT get() = Theme.cur.text2
-    val ON get() = Theme.cur.on
+    val ON get() = Theme.accent?.let { if (Color.luminance(it) > 0.5f) Color.BLACK else Color.WHITE } ?: Theme.cur.on
+
+    private fun lighten(c: Int): Int {
+        fun m(x: Int) = (x + (255 - x) * 0.25f).toInt()
+        return Color.rgb(m(Color.red(c)), m(Color.green(c)), m(Color.blue(c)))
+    }
     val OK get() = Color.parseColor(if (Theme.cur.light) "#12703A" else "#22C55E")
     val ERR get() = Color.parseColor(if (Theme.cur.light) "#B91C1C" else "#FF5C5C")
 

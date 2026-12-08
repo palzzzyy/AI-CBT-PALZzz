@@ -96,7 +96,7 @@ class PairService : Service() {
                     val c = AdbHelper.connect(this)
                     ui.post {
                         if (c) {
-                            status.text = "ADB terhubung ✅ Auto Jawab siap dipakai."
+                            status.text = "ADB terhubung. Auto Jawab siap dipakai."
                             ui.postDelayed({ stopSelf() }, 2500)
                         } else {
                             status.text = "Pairing berhasil, tapi gagal menghubungkan: ${AdbHelper.lastError}\n" +

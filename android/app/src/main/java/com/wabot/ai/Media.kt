@@ -66,6 +66,10 @@ class LoopVideoView(c: Context) : TextureView(c), TextureView.SurfaceTextureList
     private var vh = 0
     private var wantPlay = true
 
+    /** true = isi penuh lalu dipotong (wallpaper); false = muat utuh tanpa terpotong (banner). */
+    var crop = true
+        set(v) { field = v; fit() }
+
     init { surfaceTextureListener = this }
 
     fun setSource(p: String) {
@@ -119,7 +123,7 @@ class LoopVideoView(c: Context) : TextureView(c), TextureView.SurfaceTextureList
     private fun fit() {
         val w = width.toFloat(); val h = height.toFloat()
         if (vw == 0 || vh == 0 || w == 0f || h == 0f) return
-        val s = maxOf(w / vw, h / vh)
+        val s = if (crop) maxOf(w / vw, h / vh) else minOf(w / vw, h / vh)
         setTransform(Matrix().apply { setScale(vw * s / w, vh * s / h, w / 2f, h / 2f) })
     }
 

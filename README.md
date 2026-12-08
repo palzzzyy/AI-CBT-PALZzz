@@ -1,4 +1,4 @@
-# WA Bot AI
+# Dark Angel PALZzz AI
 
 Bot AI gabungan (Groq + Gemini + Cohere + OpenRouter + V5 AI bebas) untuk WhatsApp (perangkat tertaut, chat ke diri sendiri)
 dan jendela mengambang dengan scan area layar. Inti ditulis dengan Rust (`src/`), cangkang Android tipis (`android/`).
@@ -41,9 +41,7 @@ Di menu: baris "Versi Scanning" (panah < >) memilih jendela jawaban, lalu "Scann
 - V2 ChatGPT, V3 Gemini, V4 Claude (halaman chat dibuka, pertanyaan diisi & dikirim otomatis lewat skrip)
 V2-V4 butuh internet dan mungkin perlu login sekali di jendela itu. Bila situs mengubah tampilannya, pertanyaan tetap terisi dan bisa dikirim manual.
 
-## Dashboard & Kustomisasi Tampilan
-Setelah login, halaman utama menampilkan banner video (LIVE FEED) dan kartu profil dengan jam. Atur di Setting > Kustomisasi Tampilan:
-- Video Banner (.mp4), teks banner, tombol suara 🔊/🔇 langsung di banner (bawaan: senyap).
-- Gambar Dashboard (latar kartu profil).
-- Wallpaper aplikasi: foto atau video .mp4 (tanpa suara). Atur "Kekuatan wallpaper" (5-100%) supaya samar dan tidak menghalangi menu.
-File yang dipilih disalin ke penyimpanan internal app. Video berjalan hanya saat app terbuka.
+## Tampilan
+Halaman utama: bar atas (menu, judul, setting), kartu profil, kartu utama 16:9 (video/gambar kustom), Model AI, Jendela Mengambang, Akun Saya, Status Bot, Mulai Bot. Menu bawah: Home, API, Bot, Fitur, Profil.
+Setting > Tampilan: warna tombol (pilihan atau kode #RRGGBB), foto profil, kartu utama, wallpaper foto/video (juga tampil di layar login), kekuatan wallpaper, kepekatan kartu & menu.
+File yang dipilih disalin ke penyimpanan internal app. Video hanya berjalan saat app terbuka.

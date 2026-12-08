@@ -297,7 +297,7 @@ class Automation(
         }
         tab("Klicker V1", Mode.V1); tab("Klicker V2", Mode.V2); tab("Auto Shift", Mode.SHIFT)
 
-        accText.text = if (ClickService.instance != null) "Layanan Aksesibilitas: AKTIF ✔"
+        accText.text = if (ClickService.instance != null) "Layanan Aksesibilitas: AKTIF"
         else if (AdbHelper.connected) "Memakai ADB nirkabel (Aksesibilitas belum aktif)"
         else "⚠ Layanan Aksesibilitas MATI. Ketuk di sini untuk mengaktifkan 'AI PALZzz Auto Klik'."
         accText.setTextColor(if (Gesture.available()) Ui.OK else Ui.ACCENT)

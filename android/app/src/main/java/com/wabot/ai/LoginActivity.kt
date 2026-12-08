@@ -7,6 +7,8 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -36,16 +38,17 @@ class LoginActivity : Activity() {
             setPadding(dp(28), dp(24), dp(28), dp(24))
         }
         col.addView(TextView(this).apply {
-            text = "AI CBT PALZzz"
-            textSize = 34f
+            text = "Dark Angel PALZzz AI"
+            textSize = 30f
             typeface = serifBold
             setTextColor(Ui.SECONDARY)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(40))
+            setShadowLayer(10f, 0f, 2f, Color.BLACK)
         })
 
         val input = EditText(this).apply {
-            hint = "Masukkan KEY AI CBT PALZzz Mu"
+            hint = "Masukkan KEY Dark Angel PALZzz AI"
             setHintTextColor(Ui.tint(Ui.ON, 0xAA))
             setTextColor(Ui.ON)
             textSize = 17f
@@ -82,12 +85,22 @@ class LoginActivity : Activity() {
         col.addView(err)
 
         Ui.applyFont(col)
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(Ui.BG)
+        val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        wall = Dashboard.wallpaperLayer(this)
+        wall?.let { root.addView(it, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)) }
+        root.addView(ScrollView(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
             isFillViewport = true
             addView(col, ViewGroup.LayoutParams(Ui.MATCH, Ui.MATCH))
-        })
+        }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        setContentView(root)
     }
+
+    private var wall: View? = null
+
+    override fun onResume() { super.onResume(); (wall as? LoopVideoView)?.resume() }
+    override fun onPause() { (wall as? LoopVideoView)?.pause(); super.onPause() }
+    override fun onDestroy() { (wall as? LoopVideoView)?.release(); super.onDestroy() }
 
     private fun goMain() {
         startActivity(Intent(this, MainActivity::class.java))

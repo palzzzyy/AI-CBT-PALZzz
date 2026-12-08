@@ -39,18 +39,23 @@ class Theme(val style: Style, val label: String, val rf: Float, val font: String
         private var pixel: Typeface? = null
         var cur = ALL[0]
             private set
+        /** Warna tombol kustom (null = pakai warna tema). */
+        var accent: Int? = null
+            private set
 
         fun load(c: Context) {
             pixel = c.resources.getFont(R.font.pixel)
             val id = Store.get(c, "theme")
             cur = ALL.firstOrNull { it.style.name == id } ?: ALL[0]
+            val hex = Store.get(c, "accent")
+            accent = if (hex.isEmpty()) null else try { Color.parseColor(hex) } catch (_: Exception) { null }
         }
     }
 }
 
 /** Latar yang digambar sesuai gaya tema; dipakai kartu, tombol, input, menu, dan ikon mengambang. */
 class ThemeDrawable(
-    private val t: Theme, private val fill: Int, private val fill2: Int,
+    private val t: Theme, val fill: Int, val fill2: Int,
     private val stroke: Int, private val sw: Float, radius: Float, private val d: Float
 ) : Drawable() {
     private val r = radius * t.rf

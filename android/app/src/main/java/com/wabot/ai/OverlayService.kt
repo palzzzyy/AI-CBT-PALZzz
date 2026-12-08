@@ -226,7 +226,7 @@ class OverlayService : Service() {
             background = Ui.round(this@OverlayService, Ui.SECONDARY, 6)
             layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply { rightMargin = dp(10) }
         })
-        head.addView(Ui.text(this, "AI CBT PALZzz V2.0", 16f, Ui.TEXT, true).apply {
+        head.addView(Ui.text(this, "Dark Angel PALZzz AI", 16f, Ui.TEXT, true).apply {
             letterSpacing = 0.06f
             maxLines = 1
         }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
@@ -238,7 +238,7 @@ class OverlayService : Service() {
         }, LinearLayout.LayoutParams(dp(40), dp(40)))
         panel.addView(head)
 
-        panel.addView(Ui.text(this, "{ AI RUST 🤖 }", 14f, Ui.SECONDARY, true).apply {
+        panel.addView(Ui.text(this, "{ AI RUST }", 14f, Ui.SECONDARY, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.15f
             setPadding(0, dp(10), 0, dp(10))
@@ -635,7 +635,7 @@ class OverlayService : Service() {
                         runInjected {
                             AdbHelper.exec(this, "input tap $x $y")
                         }
-                        showAnswerSafe("Jawaban: $letter ✔ (sudah diketuk)")
+                        showAnswerSafe("Jawaban: $letter (sudah diketuk)")
                     }
                     "essay" -> {
                         val text = j.optString("text")
@@ -649,7 +649,7 @@ class OverlayService : Service() {
                             }
                             AdbHelper.exec(this, "input keyevent 279") // KEYCODE_PASTE
                         }
-                        showAnswerSafe("Esai sudah ditempel ✔\n\n$text")
+                        showAnswerSafe("Esai sudah ditempel\n\n$text")
                     }
                     else -> showAnswerSafe(j.optString("msg").takeIf { it.isNotEmpty() } ?: "Respons tidak dikenali:\n$raw")
                 }

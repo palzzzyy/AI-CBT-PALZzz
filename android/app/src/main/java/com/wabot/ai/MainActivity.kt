@@ -42,6 +42,9 @@ class MainActivity : Activity() {
     private lateinit var phone: EditText
     private lateinit var session: Auth.Session
     private lateinit var dash: Dashboard
+    private lateinit var shell: Shell
+    private lateinit var pageViews: List<View>
+    private var curPage = 0
 
     // tampilan status
     private lateinit var dot: View
@@ -57,7 +60,11 @@ class MainActivity : Activity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
-        override fun run() { refreshStatus(); refreshAdb(); ui.postDelayed(this, 1500) }
+        override fun run() {
+            refreshStatus(); refreshAdb()
+            if (::shell.isInitialized) shell.syncHome(statusTitle.text.toString(), badge.text.toString(), badge.currentTextColor)
+            ui.postDelayed(this, 1500)
+        }
     }
 
     private fun dp(v: Int) = Ui.dp(this, v)
@@ -75,28 +82,55 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
-        dash = Dashboard(this, session) { settingsPage.visibility = View.VISIBLE }
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(20), dp(16), dp(28))
-        }
-        col.addView(buildHeader())
-        col.addView(dash.banner())
-        col.addView(dash.profile())
-        col.addView(buildStatusCard())
-        col.addView(buildApiCard())
-        col.addView(buildPhoneCard())
-        col.addView(buildAdbCard())
-        col.addView(buildControls())
+        dash = Dashboard(this) { settingsPage.visibility = View.VISIBLE }
+        shell = Shell(this, session, dash, object : Shell.Actions {
+            override fun menu() = openDrawer()
+            override fun settings() { settingsPage.visibility = View.VISIBLE }
+            override fun page(i: Int) = showPage(i)
+            override fun startBot() = this@MainActivity.startBot()
+            override fun startOverlay() = this@MainActivity.startOverlay()
+            override fun logout() = this@MainActivity.logout()
+            override fun openKeys() = openKeyPage()
+            override fun pickAvatar() = pickMedia(Dashboard.REQ_AVATAR)
+        })
 
         val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
         val wall = dash.wallpaper()
         if (wall != null) root.addView(wall, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-        root.addView(ScrollView(this).apply {
+
+        fun pageCol() = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(16), dp(16))
+        }
+        val homeCol = shell.home()
+        val apiCol = pageCol().apply { addView(buildApiCard()); addView(saveButton()) }
+        val botCol = pageCol().apply { addView(buildStatusCard()); addView(buildPhoneCard()); addView(buildBotControls()) }
+        val fiturCol = pageCol().apply { addView(buildFiturControls()); addView(buildAdbCard()) }
+        val profCol = shell.profile()
+        pageViews = listOf(homeCol, apiCol, botCol, fiturCol, profCol).map { c ->
+            ScrollView(this).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                isFillViewport = true
+                addView(c)
+            }
+        }
+
+        val main = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(if (wall != null) Color.TRANSPARENT else Ui.BG)
-            isFillViewport = true
-            addView(col)
-        }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        }
+        main.addView(shell.topBar(), LinearLayout.LayoutParams(Ui.MATCH, dp(56)).apply {
+            leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(10); bottomMargin = dp(8)
+        })
+        val frame = FrameLayout(this)
+        pageViews.forEach { frame.addView(it, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)) }
+        main.addView(frame, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+        main.addView(shell.bottomNav(), LinearLayout.LayoutParams(Ui.MATCH, dp(76)).apply {
+            leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(6); bottomMargin = dp(12)
+        })
+        root.addView(main, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        showPage(curPage)
+
         if (session.isAdmin) {
             root.addView(buildKeyPage(), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         }
@@ -105,8 +139,8 @@ class MainActivity : Activity() {
         root.addView(buildDrawer(), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         if (intent.getBooleanExtra("settings", false)) settingsPage.visibility = View.VISIBLE
         Ui.applyFont(root)
+        if (wall != null && dash.glassAlpha() < 255) Glass.apply(main, dash.glassAlpha())
         setContentView(root)
-        animateIn(col)
 
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -114,6 +148,15 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ UI
+
+    private fun showPage(i: Int) {
+        curPage = i
+        pageViews.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
+        shell.select(i)
+    }
+
+    private fun saveButton(): View =
+        Ui.button(this, "Simpan", Ui.round(this, Ui.PRIMARY, 16), Ui.ON, heightDp = 52) { save(); toast("Tersimpan") }
 
     private fun animateIn(col: LinearLayout) {
         for (i in 0 until col.childCount) {
@@ -138,65 +181,6 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
     } catch (_: Exception) { "1.0" }
-
-    private fun buildHeader(): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = Ui.gradient(this@MainActivity, Ui.PRIMARY, Ui.SECONDARY, 24)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            elevation = Ui.dpf(this@MainActivity, 4f)
-            layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { bottomMargin = dp(14) }
-        }
-            box.addView(Ui.text(this, "☰", 24f, Ui.TEXT, true).apply {
-                gravity = Gravity.CENTER
-                background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Ui.CARD, 14, Ui.BORDER, 1), 14)
-                isClickable = true
-                setOnClickListener { openDrawer() }
-                Ui.pressable(this)
-            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
-        val radius = Ui.dpf(this, 14f)
-        val icon = ImageView(this).apply {
-            setImageResource(R.mipmap.ic_launcher)
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, radius)
-                }
-            }
-            clipToOutline = true
-            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60)).apply { rightMargin = dp(14) }
-        }
-        box.addView(icon)
-
-        val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        textCol.addView(Ui.text(this, "WA Bot AI", 23f, Ui.ON, true))
-        textCol.addView(Ui.text(this, "${greeting()}, ${session.username}", 13.5f, Ui.ON, true).apply {
-            setPadding(0, dp(2), 0, 0)
-        })
-        textCol.addView(Ui.text(
-            this, if (session.isAdmin) "OWNER🎖️" else "User", 12.5f,
-            if (session.isAdmin) Ui.ON else Ui.ON, true
-        ))
-        if (!session.isAdmin) {
-            textCol.addView(Ui.text(this, "Berlaku sampai: ${fmt(session.expiresAt)}", 11.5f, Ui.ON))
-        }
-        textCol.addView(View(this), LinearLayout.LayoutParams(Ui.MATCH, dp(8)))
-        val badges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        badges.addView(Ui.pill(this, "v${versionName()}", Ui.ON))
-        badges.addView(Ui.pill(this, "5 AI TERPADU", Ui.ON).apply {
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-        }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dp(8) })
-        textCol.addView(badges)
-        box.addView(textCol, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-        box.addView(Ui.text(this, "Keluar", 12.5f, Ui.TEXT, true).apply {
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Ui.CARD, 14, Ui.BORDER, 1), 14)
-            isClickable = true
-            setOnClickListener { logout() }
-            Ui.pressable(this)
-        }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dp(8) })
-        return box
-    }
 
     private fun buildStatusCard(): View {
         val card = Ui.card(this)
@@ -272,16 +256,13 @@ class MainActivity : Activity() {
     private fun buildApiCard(): View {
         val card = Ui.card(this)
         card.addView(Ui.text(this, "Konfigurasi API", 16f, Ui.TEXT, true))
-        card.addView(Ui.text(this, "Isi API Key (disimpan hanya di HP ini).", 12.5f, Ui.TEXT2).apply {
-            setPadding(0, dp(2), 0, dp(6))
-        })
 
         val provs = listOf(
             Prov("V1", "Groq", "gsk_...", Color.parseColor("#F55036"), "G"),
             Prov("V2", "Gemini", "AQ... / AIza...", Color.parseColor("#4285F4"), "G"),
             Prov("V3", "Cohere", "API Key Cohere", Color.parseColor("#39D3B0"), "C"),
             Prov("V4", "OpenRouter", "sk-or-...", Color.parseColor("#8B5CF6"), "O"),
-            Prov("V5", "AI Bebas", "OpenAI / Claude / DeepSeek / Mistral / dll", Color.parseColor("#F59E0B"), "5")
+            Prov("V5", "AI Bebas", "OpenAI, Claude, DeepSeek, dll", Color.parseColor("#F59E0B"), "5")
         )
         provs.forEachIndexed { i, p ->
             card.addView(buildProviderRow(i, p))
@@ -336,11 +317,6 @@ class MainActivity : Activity() {
     private fun buildV5Extras(card: LinearLayout) {
         val saved = Store.get(this, "k5_prov")
         v5ProvIdx = V5_PROVS.indexOfFirst { it.first == saved }.let { if (it < 0) 0 else it }
-        card.addView(Ui.text(
-            this,
-            "V5 bisa diisi key AI apa saja. Ikut digabung dengan V1–V4, dan bisa dipakai sendiri lewat MODE AI > V5 KUSTOM di jendela mengambang.",
-            11.5f, Ui.TEXT2
-        ).apply { setPadding(0, dp(8), 0, 0) })
         v5ProvBtn = Ui.button(this, "", Ui.round(this, Ui.BG2, 14, Ui.BORDER, 1), Ui.TEXT, heightDp = 46) {
             Themed.dialog(this, "Jenis AI untuk V5") { box, dlg ->
                 V5_PROVS.forEachIndexed { i, p ->
@@ -355,11 +331,7 @@ class MainActivity : Activity() {
         v5Url = plainInput("Base URL (opsional; wajib untuk Kustom)", Store.get(this, "k5_url"))
         card.addView(v5Url)
 
-        card.addView(Ui.text(
-            this,
-            "Ganti model V1/V2/V4 (opsional). Kosongkan untuk memakai model bawaan. Isi bila muncul error 404 \"model not found\".",
-            11.5f, Ui.TEXT2
-        ).apply { setPadding(0, dp(14), 0, 0) })
+        card.addView(Ui.text(this, "Model (opsional)", 13f, Ui.TEXT, true).apply { setPadding(0, dp(14), 0, 0) })
         mGemini = plainInput("Model Gemini V2 (contoh: gemini-2.5-flash)", Store.get(this, "m_gemini"))
         card.addView(mGemini)
         mGroq = plainInput("Model teks Groq V1 (contoh: llama-3.3-70b-versatile)", Store.get(this, "m_groq"))
@@ -458,47 +430,28 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(Ui.MATCH, dp(50)).apply { topMargin = dp(10) }
         }
         card.addView(phone)
-        card.addView(Ui.text(this, "Format: kode negara tanpa tanda +, tanpa spasi atau strip. Contoh: 628123456789", 12f, Ui.TEXT2).apply {
-            setPadding(0, dp(8), 0, 0)
-        })
         return card
     }
 
-    private fun buildControls(): View {
+    private fun buildBotControls(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(Ui.text(this, "Kontrol Bot", 16f, Ui.TEXT, true).apply { setPadding(dp(4), 0, 0, dp(2)) })
+        box.addView(Ui.button(this, "Simpan", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT) { save(); toast("Tersimpan") })
+        box.addView(Ui.button(this, "Mulai Bot", Ui.round(this, Ui.PRIMARY, 16), Ui.ON, heightDp = 56) { startBot() })
+        box.addView(Ui.button(this, "Hentikan Bot", Ui.round(this, Ui.tint(Ui.ERR, 0x1A), 16, Ui.ERR, 1), Ui.ERR) {
+            stopService(Intent(this, BotService::class.java))
+        })
+        box.addView(Ui.button(this, "Tautkan Ulang", Ui.round(this, Ui.CARD, 16, Ui.PRIMARY, 1), Ui.PRIMARY) { confirmReset() })
+        return box
+    }
 
-        box.addView(
-            Ui.button(this, "💾  Simpan", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT) {
-                save(); toast("Tersimpan")
-            }
-        )
-        box.addView(
-            Ui.button(this, "🚀  Mulai Bot WhatsApp", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON, heightDp = 56) {
-                startBot()
-            }
-        )
-        box.addView(
-            Ui.button(this, "⏹  Hentikan Bot WhatsApp", Ui.round(this, Ui.tint(Ui.ERR, 0x1A), 16, Ui.ERR, 1), Ui.ERR) {
-                stopService(Intent(this, BotService::class.java))
-            }
-        )
-        box.addView(
-            Ui.button(this, "🔄  Tautkan Ulang (Reset Sesi WhatsApp)", Ui.round(this, Ui.CARD, 16, Ui.ACCENT, 1), Ui.ACCENT) {
-                confirmReset()
-            }
-        )
-        box.addView(
-            Ui.button(this, "🖐  Aktifkan Layanan Auto Klik", Ui.round(this, Ui.CARD, 16, Ui.SECONDARY, 1), Ui.SECONDARY) {
-                toast("Cari 'AI PALZzz Auto Klik' lalu aktifkan. Jika terblokir: Info Aplikasi > ⋮ > Izinkan setelan terbatas.")
-                try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
-            }
-        )
-        box.addView(
-            Ui.button(this, "🔍  Jendela Mengambang + Scan", Ui.gradient(this, Ui.ACCENT, Ui.PRIMARY, 16), Ui.ON, heightDp = 56) {
-                startOverlay()
-            }
-        )
+    private fun buildFiturControls(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(Ui.button(this, "Jendela Mengambang + Scan", Ui.round(this, Ui.PRIMARY, 16), Ui.ON, heightDp = 56) { startOverlay() })
+        box.addView(Ui.button(this, "Aktifkan Layanan Auto Klik", Ui.round(this, Ui.CARD, 16, Ui.PRIMARY, 1), Ui.PRIMARY) {
+            toast("Cari 'AI PALZzz Auto Klik' lalu aktifkan. Jika terblokir: Info Aplikasi > titik tiga > Izinkan setelan terbatas.")
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
+        })
+        box.addView(View(this), LinearLayout.LayoutParams(Ui.MATCH, dp(14)))
         return box
     }
 
@@ -516,22 +469,16 @@ class MainActivity : Activity() {
 
     private fun buildAdbCard(): View {
         val card = Ui.card(this)
-        card.addView(Ui.text(this, "Auto Jawab (ADB Nirkabel)", 16f, Ui.TEXT, true))
-        card.addView(Ui.text(
-            this,
-            "Fitur INJECT di menu ikon bulat butuh ADB Nirkabel agar bisa mengetuk jawaban dan mengisi esai di aplikasi lain. " +
-                "Pairing cukup sekali (HP harus tersambung WiFi, WiFi tanpa internet juga bisa).",
-            12.5f, Ui.TEXT2
-        ).apply { setPadding(0, dp(4), 0, dp(4)) })
+        card.addView(Ui.text(this, "Auto Jawab (ADB)", 16f, Ui.TEXT, true))
         adbStatus = Ui.text(this, "ADB: Belum terhubung", 13.5f, Ui.ERR, true).apply { setPadding(0, dp(4), 0, 0) }
         card.addView(adbStatus)
-        card.addView(Ui.button(this, "1)  Pairing ADB (panel mengambang)", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON) { startPair() })
-        card.addView(Ui.button(this, "2)  Hubungkan ADB", Ui.round(this, Ui.BG2, 16, Ui.SECONDARY, 1), Ui.SECONDARY) { connectAdb() })
+        card.addView(Ui.button(this, "Pairing ADB", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON) { startPair() })
+        card.addView(Ui.button(this, "Hubungkan ADB", Ui.round(this, Ui.BG2, 16, Ui.SECONDARY, 1), Ui.SECONDARY) { connectAdb() })
         return card
     }
 
     private fun refreshAdb() {
-        if (AdbHelper.connected) { adbStatus.text = "ADB: Terhubung ✅"; adbStatus.setTextColor(Ui.OK) }
+        if (AdbHelper.connected) { adbStatus.text = "ADB: Terhubung"; adbStatus.setTextColor(Ui.OK) }
         else { adbStatus.text = "ADB: Belum terhubung"; adbStatus.setTextColor(Ui.ERR) }
     }
 
@@ -665,7 +612,7 @@ class MainActivity : Activity() {
 
         val key = Auth.createKey(name, exp)
         Auth.addHistory(this, name, exp, key)
-        lastShare = "Akun AI CBT PALZzz\nUsername: $name\nBerlaku sampai: ${fmt(exp)}\nKEY: $key"
+        lastShare = "Akun Dark Angel PALZzz AI\nUsername: $name\nBerlaku sampai: ${fmt(exp)}\nKEY: $key"
         resultText.text = key
         resultBox.visibility = View.VISIBLE
         renderHistory()
@@ -700,11 +647,11 @@ class MainActivity : Activity() {
         }
         drawerPanel.addView(Ui.text(this, if (session.isAdmin) "Menu Owner" else "Menu", 18f, Ui.TEXT, true))
         drawerPanel.addView(Ui.text(this, session.username, 12.5f, Ui.TEXT2).apply { setPadding(0, dp(2), 0, dp(16)) })
-        drawerPanel.addView(Ui.button(this, "⚙️  Setting", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT) {
+        drawerPanel.addView(Ui.button(this, "Setting", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT) {
             closeDrawer(); settingsPage.visibility = View.VISIBLE
         })
         if (session.isAdmin) drawerPanel.addView(
-            Ui.button(this, "🔑  Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON, heightDp = 52) {
+            Ui.button(this, "Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON, heightDp = 52) {
                 closeDrawer(); openKeyPage()
             }
         )
@@ -776,6 +723,7 @@ class MainActivity : Activity() {
         if (::drawerRoot.isInitialized && drawerOpen) { closeDrawer(); return }
         if (::keyPage.isInitialized && keyPage.visibility == View.VISIBLE) { closeKeyPage(); return }
         if (settingsPage.visibility == View.VISIBLE) { settingsPage.visibility = View.GONE; return }
+        if (curPage != 0) { showPage(0); return }
         super.onBackPressed()
     }
 
@@ -791,17 +739,16 @@ class MainActivity : Activity() {
             settingsPage.visibility = View.GONE
         })
         body.addView(Ui.text(this, "Setting", 22f, Ui.TEXT, true).apply { setPadding(0, dp(16), 0, 0) })
-        body.addView(Ui.text(this, "Tampilan / tema aplikasi dan menu mengambang", 13f, Ui.TEXT2).apply { setPadding(0, 0, 0, dp(12)) })
-        body.addView(dash.settingsCard({ pickMedia(it) }) {
+        body.addView(dash.settingsCard({ pickMedia(it) }, {
             save()
             intent.putExtra("settings", true)
             recreate()
-        })
+        }, { setAccent(it) }))
         val d = resources.displayMetrics.density
         for (t in Theme.ALL) {
             // tiap tombol menampilkan pratinjau gayanya sendiri
             val preview = ThemeDrawable(t, t.card, t.card, t.border, d, 16 * d, d)
-            val mark = if (t === Theme.cur) "✔  " else ""
+            val mark = if (t === Theme.cur) "> " else ""
             body.addView(Ui.button(this, mark + t.label, preview, t.text, heightDp = 62) { applyTheme(t) }.apply {
                 typeface = t.face(Typeface.BOLD)
                 tag = "keep"
@@ -813,6 +760,16 @@ class MainActivity : Activity() {
             visibility = View.GONE
             addView(body)
         }
+    }
+
+    private fun setAccent(hex: String?) {
+        save()
+        Store.put(this, "accent" to (hex ?: ""))
+        Theme.load(this)
+        if (OverlayService.running) startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_THEME))
+        Themed.refreshNotifications(this)
+        intent.putExtra("settings", true)
+        recreate()
     }
 
     private fun applyTheme(t: Theme) {
@@ -849,7 +806,7 @@ class MainActivity : Activity() {
 
         expBtn = Ui.button(this, "Masa berlaku: ${EXP[0]}  ▾", Ui.round(this, Ui.BG2, 14, Ui.BORDER, 1), Ui.TEXT, heightDp = 48) { pickExpiry() }
         card.addView(expBtn)
-        card.addView(Ui.button(this, "🔑  Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON, heightDp = 52) { createUserKey() })
+        card.addView(Ui.button(this, "Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON, heightDp = 52) { createUserKey() })
 
         resultBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -955,7 +912,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
-        if (req in Dashboard.REQ_BANNER..Dashboard.REQ_WALL) {
+        if (req in Dashboard.REQ_BANNER..Dashboard.REQ_AVATAR) {
             val uri = data?.data
             if (res == RESULT_OK && uri != null) {
                 dash.handlePicked(req, uri) {
@@ -978,8 +935,7 @@ class MainActivity : Activity() {
         val i = Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             when (req) {
-                Dashboard.REQ_BANNER -> type = "video/*"
-                Dashboard.REQ_DASH -> type = "image/*"
+                Dashboard.REQ_AVATAR -> type = "image/*"
                 else -> { type = "*/*"; putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*")) }
             }
         }
