@@ -19,3 +19,11 @@ API Key JANGAN ditulis di kode / repo. Isi lewat app saja.
 
 ## Owner
 Menu garis tiga (pojok kiri atas) hanya muncul untuk akun Owner; di dalamnya ada menu "Buat KEY".
+
+## Auto Klicker & Auto Shift
+Di menu ikon bulat > "Auto Klik & Shift":
+- **Klicker V1**: bulatan bernomor diklik berurutan, kecepatan klik/detik bebas (0.1-30), jumlah ulang bebas.
+- **Klicker V2**: klik terjadwal pada jam tertentu; tiap bulatan punya jumlah klik dan laju sendiri (mis. 10 klik per 1 detik, 1 klik per 1 jam).
+- **Auto Shift**: geser layar atas/bawah/kiri/kanan berulang dengan jeda dan durasi yang bisa diatur.
+
+Aktifkan dulu layanan Aksesibilitas "AI PALZzz Auto Klik" (tombol di halaman utama). Tanpa itu, ADB nirkabel dipakai sebagai cadangan.

@@ -4,8 +4,6 @@ import android.Manifest
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.app.Activity
-import android.app.AlertDialog
-import android.app.DatePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -34,7 +32,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -68,9 +65,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        Theme.load(this)
         session = Auth.current(this) ?: run { goLogin(); return }
         window.statusBarColor = Ui.BG
         window.navigationBarColor = Ui.BG
+        @Suppress("DEPRECATION")
+        if (Theme.cur.light) window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
         val col = LinearLayout(this).apply {
@@ -92,8 +93,12 @@ class MainActivity : Activity() {
         }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         if (session.isAdmin) {
             root.addView(buildKeyPage(), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-            root.addView(buildDrawer(), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         }
+        settingsPage = buildSettingsPage()
+        root.addView(settingsPage, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        root.addView(buildDrawer(), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        if (intent.getBooleanExtra("settings", false)) settingsPage.visibility = View.VISIBLE
+        Ui.applyFont(root)
         setContentView(root)
         animateIn(col)
 
@@ -132,20 +137,18 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.gradient(this@MainActivity, Color.parseColor("#4C3BCF"), Color.parseColor("#0E7490"), 24)
+            background = Ui.gradient(this@MainActivity, Ui.PRIMARY, Ui.SECONDARY, 24)
             setPadding(dp(16), dp(16), dp(16), dp(16))
             elevation = Ui.dpf(this@MainActivity, 4f)
             layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { bottomMargin = dp(14) }
         }
-        if (session.isAdmin) {
-            box.addView(Ui.text(this, "☰", 24f, Color.WHITE, true).apply {
+            box.addView(Ui.text(this, "☰", 24f, Ui.TEXT, true).apply {
                 gravity = Gravity.CENTER
-                background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Color.parseColor("#33000000"), 14, Color.parseColor("#55FFFFFF"), 1), 14)
+                background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Ui.CARD, 14, Ui.BORDER, 1), 14)
                 isClickable = true
                 setOnClickListener { openDrawer() }
                 Ui.pressable(this)
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
-        }
         val radius = Ui.dpf(this, 14f)
         val icon = ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher)
@@ -160,28 +163,28 @@ class MainActivity : Activity() {
         box.addView(icon)
 
         val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        textCol.addView(Ui.text(this, "WA Bot AI", 23f, Ui.TEXT, true))
-        textCol.addView(Ui.text(this, "${greeting()}, ${session.username}", 13.5f, Color.WHITE, true).apply {
+        textCol.addView(Ui.text(this, "WA Bot AI", 23f, Ui.ON, true))
+        textCol.addView(Ui.text(this, "${greeting()}, ${session.username}", 13.5f, Ui.ON, true).apply {
             setPadding(0, dp(2), 0, 0)
         })
         textCol.addView(Ui.text(
             this, if (session.isAdmin) "OWNER🎖️" else "User", 12.5f,
-            if (session.isAdmin) Color.parseColor("#FBBF24") else Color.parseColor("#E2E8F0"), true
+            if (session.isAdmin) Ui.ON else Ui.ON, true
         ))
         if (!session.isAdmin) {
-            textCol.addView(Ui.text(this, "Berlaku sampai: ${fmt(session.expiresAt)}", 11.5f, Color.parseColor("#CBD5E1")))
+            textCol.addView(Ui.text(this, "Berlaku sampai: ${fmt(session.expiresAt)}", 11.5f, Ui.ON))
         }
         textCol.addView(View(this), LinearLayout.LayoutParams(Ui.MATCH, dp(8)))
         val badges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        badges.addView(Ui.pill(this, "v${versionName()}", Ui.TEXT))
-        badges.addView(Ui.pill(this, "5 AI TERPADU", Ui.SECONDARY).apply {
+        badges.addView(Ui.pill(this, "v${versionName()}", Ui.ON))
+        badges.addView(Ui.pill(this, "5 AI TERPADU", Ui.ON).apply {
             setPadding(dp(10), dp(4), dp(10), dp(4))
         }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dp(8) })
         textCol.addView(badges)
         box.addView(textCol, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-        box.addView(Ui.text(this, "Keluar", 12.5f, Color.WHITE, true).apply {
+        box.addView(Ui.text(this, "Keluar", 12.5f, Ui.TEXT, true).apply {
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Color.parseColor("#33000000"), 14, Color.parseColor("#55FFFFFF"), 1), 14)
+            background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Ui.CARD, 14, Ui.BORDER, 1), 14)
             isClickable = true
             setOnClickListener { logout() }
             Ui.pressable(this)
@@ -329,10 +332,11 @@ class MainActivity : Activity() {
             11.5f, Ui.TEXT2
         ).apply { setPadding(0, dp(8), 0, 0) })
         v5ProvBtn = Ui.button(this, "", Ui.round(this, Ui.BG2, 14, Ui.BORDER, 1), Ui.TEXT, heightDp = 46) {
-            AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("Jenis AI untuk V5")
-                .setItems(V5_PROVS.map { it.second }.toTypedArray()) { _, which -> v5ProvIdx = which; updateV5Btn() }
-                .show()
+            Themed.dialog(this, "Jenis AI untuk V5") { box, dlg ->
+                V5_PROVS.forEachIndexed { i, p ->
+                    box.addView(Themed.option(this, p.second) { v5ProvIdx = i; updateV5Btn(); dlg.dismiss() })
+                }
+            }
         }
         card.addView(v5ProvBtn)
         updateV5Btn()
@@ -446,7 +450,7 @@ class MainActivity : Activity() {
             }
         )
         box.addView(
-            Ui.button(this, "🚀  Mulai Bot WhatsApp", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Color.WHITE, heightDp = 56) {
+            Ui.button(this, "🚀  Mulai Bot WhatsApp", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON, heightDp = 56) {
                 startBot()
             }
         )
@@ -461,7 +465,13 @@ class MainActivity : Activity() {
             }
         )
         box.addView(
-            Ui.button(this, "🔍  Jendela Mengambang + Scan", Ui.gradient(this, Ui.ACCENT, Ui.PRIMARY, 16), Color.WHITE, heightDp = 56) {
+            Ui.button(this, "🖐  Aktifkan Layanan Auto Klik", Ui.round(this, Ui.CARD, 16, Ui.SECONDARY, 1), Ui.SECONDARY) {
+                toast("Cari 'AI PALZzz Auto Klik' lalu aktifkan. Jika terblokir: Info Aplikasi > ⋮ > Izinkan setelan terbatas.")
+                try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
+            }
+        )
+        box.addView(
+            Ui.button(this, "🔍  Jendela Mengambang + Scan", Ui.gradient(this, Ui.ACCENT, Ui.PRIMARY, 16), Ui.ON, heightDp = 56) {
                 startOverlay()
             }
         )
@@ -491,7 +501,7 @@ class MainActivity : Activity() {
         ).apply { setPadding(0, dp(4), 0, dp(4)) })
         adbStatus = Ui.text(this, "ADB: Belum terhubung", 13.5f, Ui.ERR, true).apply { setPadding(0, dp(4), 0, 0) }
         card.addView(adbStatus)
-        card.addView(Ui.button(this, "1)  Pairing ADB (panel mengambang)", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Color.WHITE) { startPair() })
+        card.addView(Ui.button(this, "1)  Pairing ADB (panel mengambang)", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON) { startPair() })
         card.addView(Ui.button(this, "2)  Hubungkan ADB", Ui.round(this, Ui.BG2, 16, Ui.SECONDARY, 1), Ui.SECONDARY) { connectAdb() })
         return card
     }
@@ -584,28 +594,42 @@ class MainActivity : Activity() {
     }
 
     private fun pickExpiry() {
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("Masa berlaku KEY")
-            .setItems(EXP) { _, which ->
-                expIdx = which
-                if (which == 11) pickCustomDate() else updateExpBtn()
+        Themed.dialog(this, "Masa berlaku KEY") { box, dlg ->
+            EXP.forEachIndexed { i, label ->
+                box.addView(Themed.option(this, label) {
+                    dlg.dismiss()
+                    expIdx = i
+                    if (i == 11) pickCustomDate() else updateExpBtn()
+                })
             }
-            .show()
+        }
     }
 
     private fun pickCustomDate() {
         val t = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
-        DatePickerDialog(
-            this, android.R.style.Theme_Material_Dialog_Alert,
-            { _, y, m, d ->
-                val c = Calendar.getInstance()
-                c.set(y, m, d, 23, 59, 59)
-                c.set(Calendar.MILLISECOND, 0)
-                customExpiry = c.timeInMillis
-                updateExpBtn()
-            },
-            t.get(Calendar.YEAR), t.get(Calendar.MONTH), t.get(Calendar.DAY_OF_MONTH)
-        ).apply { datePicker.minDate = System.currentTimeMillis() - 1000 }.show()
+        Themed.dialog(this, "Tanggal kadaluarsa") { box, dlg ->
+            fun input(label: String, value: Int): EditText {
+                box.addView(Ui.text(this, label, 12f, Ui.TEXT2).apply { setPadding(0, dp(8), 0, 0) })
+                val e = plainInput(label, value.toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
+                box.addView(e)
+                return e
+            }
+            val day = input("Tanggal", t.get(Calendar.DAY_OF_MONTH))
+            val month = input("Bulan (1-12)", t.get(Calendar.MONTH) + 1)
+            val year = input("Tahun", t.get(Calendar.YEAR))
+            box.addView(Themed.option(this, "OK") {
+                fun n(e: EditText) = e.text.toString().toIntOrNull() ?: 0
+                val ms = try {
+                    Calendar.getInstance().apply {
+                        clear()
+                        isLenient = false
+                        set(n(year), n(month) - 1, n(day), 23, 59, 59)
+                    }.timeInMillis
+                } catch (_: IllegalArgumentException) { 0L }
+                if (ms <= System.currentTimeMillis()) toast("Tanggal tidak valid")
+                else { customExpiry = ms; updateExpBtn(); dlg.dismiss() }
+            })
+        }
     }
 
     private fun createUserKey() {
@@ -650,10 +674,13 @@ class MainActivity : Activity() {
             isClickable = true
             elevation = Ui.dpf(this@MainActivity, 12f)
         }
-        drawerPanel.addView(Ui.text(this, "Menu Owner", 18f, Ui.TEXT, true))
+        drawerPanel.addView(Ui.text(this, if (session.isAdmin) "Menu Owner" else "Menu", 18f, Ui.TEXT, true))
         drawerPanel.addView(Ui.text(this, session.username, 12.5f, Ui.TEXT2).apply { setPadding(0, dp(2), 0, dp(16)) })
-        drawerPanel.addView(
-            Ui.button(this, "🔑  Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Color.WHITE, heightDp = 52) {
+        drawerPanel.addView(Ui.button(this, "⚙️  Setting", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT) {
+            closeDrawer(); settingsPage.visibility = View.VISIBLE
+        })
+        if (session.isAdmin) drawerPanel.addView(
+            Ui.button(this, "🔑  Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON, heightDp = 52) {
                 closeDrawer(); openKeyPage()
             }
         )
@@ -724,7 +751,51 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (::drawerRoot.isInitialized && drawerOpen) { closeDrawer(); return }
         if (::keyPage.isInitialized && keyPage.visibility == View.VISIBLE) { closeKeyPage(); return }
+        if (settingsPage.visibility == View.VISIBLE) { settingsPage.visibility = View.GONE; return }
         super.onBackPressed()
+    }
+
+    // ------------------------------------------------------------ setting: tampilan / tema
+    private lateinit var settingsPage: View
+
+    private fun buildSettingsPage(): View {
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(28))
+        }
+        body.addView(Ui.button(this, "←  Kembali", Ui.round(this, Ui.CARD, 14, Ui.BORDER, 1), Ui.TEXT, heightDp = 46) {
+            settingsPage.visibility = View.GONE
+        })
+        body.addView(Ui.text(this, "Setting", 22f, Ui.TEXT, true).apply { setPadding(0, dp(16), 0, 0) })
+        body.addView(Ui.text(this, "Tampilan / tema aplikasi dan menu mengambang", 13f, Ui.TEXT2))
+        val d = resources.displayMetrics.density
+        for (t in Theme.ALL) {
+            // tiap tombol menampilkan pratinjau gayanya sendiri
+            val preview = ThemeDrawable(t, t.card, t.card, t.border, d, 16 * d, d)
+            val mark = if (t === Theme.cur) "✔  " else ""
+            body.addView(Ui.button(this, mark + t.label, preview, t.text, heightDp = 62) { applyTheme(t) }.apply {
+                typeface = t.face(Typeface.BOLD)
+                tag = "keep"
+            })
+        }
+        return ScrollView(this).apply {
+            setBackgroundColor(Ui.BG)
+            isClickable = true
+            visibility = View.GONE
+            addView(body)
+        }
+    }
+
+    private fun applyTheme(t: Theme) {
+        if (t === Theme.cur) return
+        save()
+        Store.put(this, "theme" to t.style.name)
+        Theme.load(this)
+        stopService(Intent(this, PairService::class.java))
+        if (OverlayService.running) startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_THEME))
+        intent.putExtra("settings", true)
+        Themed.refreshNotifications(this)
+        recreate()
     }
 
     private fun buildAdminCard(): View {
@@ -749,7 +820,7 @@ class MainActivity : Activity() {
 
         expBtn = Ui.button(this, "Masa berlaku: ${EXP[0]}  ▾", Ui.round(this, Ui.BG2, 14, Ui.BORDER, 1), Ui.TEXT, heightDp = 48) { pickExpiry() }
         card.addView(expBtn)
-        card.addView(Ui.button(this, "🔑  Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Color.WHITE, heightDp = 52) { createUserKey() })
+        card.addView(Ui.button(this, "🔑  Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON, heightDp = 52) { createUserKey() })
 
         resultBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -816,7 +887,7 @@ class MainActivity : Activity() {
 
     // --------------------------------------------------- logika (tidak diubah)
 
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun toast(s: String) = Themed.toast(this, s)
 
     private fun save() {
         Store.put(
@@ -862,12 +933,11 @@ class MainActivity : Activity() {
     }
 
     private fun confirmReset() {
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("Tautkan ulang?")
-            .setMessage("Sesi lama dihapus dari HP ini. Aplikasi akan menutup sendiri. Setelah itu buka lagi, tekan Mulai Bot WhatsApp, lalu minta kode tautan baru.")
-            .setPositiveButton("Ya, reset") { _, _ -> resetSession() }
-            .setNegativeButton("Batal", null)
-            .show()
+        Themed.dialog(this, "Tautkan ulang?") { box, dlg ->
+            box.addView(Ui.text(this, "Sesi lama dihapus dari HP ini. Aplikasi akan menutup sendiri. Setelah itu buka lagi, tekan Mulai Bot WhatsApp, lalu minta kode tautan baru.", 13.5f, Ui.TEXT2))
+            box.addView(Themed.option(this, "Ya, reset") { dlg.dismiss(); resetSession() })
+            box.addView(Themed.option(this, "Batal") { dlg.dismiss() })
+        }
     }
 
     private fun resetSession() {

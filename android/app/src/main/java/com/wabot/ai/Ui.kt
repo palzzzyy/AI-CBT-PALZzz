@@ -18,18 +18,19 @@ import android.widget.TextView
 
 /** Pembantu tampilan: warna, drawable, dan komponen UI. Tidak berisi logika bot. */
 object Ui {
-    val BG = Color.parseColor("#0B0F19")
-    val BG2 = Color.parseColor("#111827")
-    val CARD = Color.parseColor("#182235")
-    val BORDER = Color.parseColor("#26324A")
-    val PRIMARY = Color.parseColor("#7C5CFC")
-    val SECONDARY = Color.parseColor("#22D3EE")
-    val ACCENT = Color.parseColor("#A78BFA")
-    val TEXT = Color.parseColor("#F8FAFC")
-    val TEXT2 = Color.parseColor("#94A3B8")
-    val HINT = Color.parseColor("#64748B")
-    val OK = Color.parseColor("#22C55E")
-    val ERR = Color.parseColor("#EF4444")
+    val BG get() = Theme.cur.bg
+    val BG2 get() = Theme.cur.bg2
+    val CARD get() = Theme.cur.card
+    val BORDER get() = Theme.cur.border
+    val PRIMARY get() = Theme.cur.primary
+    val SECONDARY get() = Theme.cur.secondary
+    val ACCENT get() = Theme.cur.secondary
+    val TEXT get() = Theme.cur.text
+    val TEXT2 get() = Theme.cur.text2
+    val HINT get() = Theme.cur.text2
+    val ON get() = Theme.cur.on
+    val OK get() = Color.parseColor(if (Theme.cur.light) "#12703A" else "#22C55E")
+    val ERR get() = Color.parseColor(if (Theme.cur.light) "#B91C1C" else "#FF5C5C")
 
     const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
     const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -39,25 +40,19 @@ object Ui {
 
     fun tint(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or (alpha shl 24)
 
-    fun round(c: Context, fill: Int, radiusDp: Int, stroke: Int = 0, strokeDp: Int = 1): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpf(c, radiusDp.toFloat())
-            setColor(fill)
-            if (stroke != 0) setStroke(dp(c, strokeDp), stroke)
-        }
+    private fun themed(c: Context, a: Int, b: Int, radiusDp: Int, stroke: Int, strokeDp: Int): Drawable =
+        ThemeDrawable(Theme.cur, a, b, stroke, dpf(c, strokeDp.toFloat()), dpf(c, radiusDp.toFloat()), c.resources.displayMetrics.density)
 
-    fun gradient(c: Context, a: Int, b: Int, radiusDp: Int): GradientDrawable =
-        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(a, b)).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpf(c, radiusDp.toFloat())
-        }
+    fun round(c: Context, fill: Int, radiusDp: Int, stroke: Int = 0, strokeDp: Int = 1): Drawable =
+        themed(c, fill, fill, radiusDp, stroke, strokeDp)
+
+    fun gradient(c: Context, a: Int, b: Int, radiusDp: Int): Drawable = themed(c, a, b, radiusDp, 0, 1)
 
     fun ripple(c: Context, content: Drawable, radiusDp: Int): Drawable =
         RippleDrawable(
             ColorStateList.valueOf(Color.parseColor("#33FFFFFF")),
             content,
-            round(c, Color.WHITE, radiusDp)
+            GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dpf(c, radiusDp * Theme.cur.rf) }
         )
 
     /** Latar input: border tipis, berubah ungu saat fokus. */
@@ -71,8 +66,15 @@ object Ui {
             text = s
             textSize = sp
             setTextColor(color)
-            typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            typeface = Theme.cur.face(if (bold) Typeface.BOLD else Typeface.NORMAL)
         }
+
+    /** Paksa font pixel pada semua teks (termasuk input). Tag "keep" dilewati. */
+    fun applyFont(v: View) {
+        if (!Theme.cur.usesPixel || v.tag == "keep") return
+        if (v is TextView) v.typeface = Theme.cur.face(v.typeface?.style ?: 0)
+        if (v is ViewGroup) for (i in 0 until v.childCount) applyFont(v.getChildAt(i))
+    }
 
     fun pill(c: Context, s: String, color: Int): TextView =
         text(c, s, 11f, color, true).apply {
@@ -117,7 +119,7 @@ object Ui {
             text = label
             setTextColor(textColor)
             textSize = 15f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Theme.cur.face(Typeface.BOLD)
             gravity = Gravity.CENTER
             background = ripple(c, bg, 16)
             isClickable = true
@@ -145,8 +147,8 @@ class ToggleSwitch(c: Context, private val onChange: (Boolean) -> Unit) : androi
 
     fun setOn(v: Boolean, notify: Boolean) {
         on = v
-        background = Ui.round(context, if (v) Color.parseColor("#0EA5E9") else Color.parseColor("#2A2F3E"), 15)
-        thumb.background = Ui.round(context, if (v) Color.WHITE else Color.parseColor("#D1D5DB"), 12)
+        background = Ui.round(context, if (v) Ui.PRIMARY else Ui.BORDER, 15)
+        thumb.background = Ui.round(context, if (v) Ui.ON else Ui.CARD, 12)
         thumb.animate().translationX(if (v) Ui.dpf(context, 24f) else 0f).setDuration(120).start()
         if (notify) onChange(v)
     }

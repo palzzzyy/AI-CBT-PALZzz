@@ -48,9 +48,11 @@ import kotlin.math.abs
 class OverlayService : Service() {
     companion object {
         const val ACTION_SHOW = "com.wabot.ai.SHOW_ICON"
+        const val ACTION_THEME = "com.wabot.ai.RETHEME"
+        var running = false
         const val ACTION_STOP = "com.wabot.ai.STOP_OVERLAY"
         private val MODES = arrayOf("GABUNGAN", "GROQ", "GEMINI", "OPENROUTER", "V5 KUSTOM")
-        private val NEON = Color.parseColor("#00B8FF")
+        private val NEON get() = Ui.SECONDARY
     }
 
     private val wm by lazy { getSystemService(Context.WINDOW_SERVICE) as WindowManager }
@@ -61,8 +63,8 @@ class OverlayService : Service() {
     private lateinit var box: FrameLayout
     private lateinit var answerScroll: ScrollView
     private lateinit var answer: TextView
-    private lateinit var scanBtn: Button
-    private lateinit var injectBtn: Button
+    private lateinit var scanBtn: TextView
+    private lateinit var injectBtn: TextView
     private var scanAttached = false
     private var windowMode = 0 // 0 = mati, 1 = Scan, 2 = Auto Jawab (INJECT)
 
@@ -86,13 +88,16 @@ class OverlayService : Service() {
     private var vd: VirtualDisplay? = null
     private val ui = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    private lateinit var auto: Automation
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Theme.load(this)
         when (intent?.action) {
+            ACTION_THEME -> { if (bubble != null) retheme() else stopSelf(); return START_NOT_STICKY }
             ACTION_SHOW -> {
                 if (bubble != null) {
                     bubbleHidden = false
@@ -106,17 +111,7 @@ class OverlayService : Service() {
 
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("overlay", "Jendela mengambang", NotificationManager.IMPORTANCE_LOW))
-        fun act(a: String, requestCode: Int) = PendingIntent.getService(
-            this, requestCode, Intent(this, OverlayService::class.java).setAction(a),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val n: Notification = Notification.Builder(this, "overlay")
-            .setContentTitle("AI PALZzz aktif")
-            .setContentText("Ketuk ikon bulat untuk membuka menu")
-            .setSmallIcon(android.R.drawable.ic_menu_search)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_view), "Tampilkan ikon", act(ACTION_SHOW, 1)).build())
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Berhenti", act(ACTION_STOP, 2)).build())
-            .build()
+        val n = Themed.notification(this, 2)
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else startForeground(2, n)
@@ -137,9 +132,11 @@ class OverlayService : Service() {
         }
         setupCapture()
         buildScanWindow()
+        auto = Automation(this, wm, ui) { val (w, h, _) = screenSize(); Pair(w, h) }
         buildMenu()
         buildBubble()
-        Toast.makeText(this, "Ketuk ikon bulat untuk membuka menu", Toast.LENGTH_LONG).show()
+        running = true
+        Themed.toast(this, "Ketuk ikon bulat untuk membuka menu")
         return START_NOT_STICKY
     }
 
@@ -174,18 +171,14 @@ class OverlayService : Service() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
-                    outline.setOval(0, 0, view.width, view.height)
+                    outline.setRoundRect(0, 0, view.width, view.height, view.width / 2f * minOf(1f, Theme.cur.rf))
                 }
             }
             clipToOutline = true
-            layoutParams = FrameLayout.LayoutParams(inner, inner, Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(inner - dp(6), inner - dp(6), Gravity.CENTER)
         }
         val b = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#05080F"))
-                setStroke(dp(2), NEON)
-            }
+            background = Ui.round(this@OverlayService, Ui.CARD, 29, NEON, 2)
             elevation = Ui.dpf(this@OverlayService, 6f)
             addView(iv)
         }
@@ -218,7 +211,7 @@ class OverlayService : Service() {
     private fun buildMenu() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.round(this@OverlayService, Color.parseColor("#05080F"), 28, Color.parseColor("#1D4ED8"), 2)
+            background = Ui.round(this@OverlayService, Ui.BG, 28, Ui.PRIMARY, 2)
             setPadding(dp(18), dp(16), dp(18), dp(20))
         }
 
@@ -227,36 +220,36 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         head.addView(View(this).apply {
-            background = Ui.round(this@OverlayService, Color.parseColor("#00D4FF"), 6)
+            background = Ui.round(this@OverlayService, Ui.SECONDARY, 6)
             layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply { rightMargin = dp(10) }
         })
-        head.addView(Ui.text(this, "AI CBT PALZzz V2.0", 16f, Color.WHITE, true).apply {
+        head.addView(Ui.text(this, "AI CBT PALZzz V2.0", 16f, Ui.TEXT, true).apply {
             letterSpacing = 0.06f
             maxLines = 1
         }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-        head.addView(Ui.text(this, "✕", 18f, Color.parseColor("#D1D5DB"), true).apply {
+        head.addView(Ui.text(this, "✕", 18f, Ui.TEXT, true).apply {
             gravity = Gravity.CENTER
-            background = Ui.round(this@OverlayService, Color.parseColor("#111522"), 20, Color.parseColor("#262B3B"), 1)
+            background = Ui.round(this@OverlayService, Ui.CARD, 20, Ui.BORDER, 1)
             isClickable = true
             setOnClickListener { closeMenu() }
         }, LinearLayout.LayoutParams(dp(40), dp(40)))
         panel.addView(head)
 
-        panel.addView(Ui.text(this, "{ AI RUST 🤖 }", 14f, Color.parseColor("#93C5FD"), true).apply {
+        panel.addView(Ui.text(this, "{ AI RUST 🤖 }", 14f, Ui.SECONDARY, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.15f
             setPadding(0, dp(10), 0, dp(10))
         }, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
-        panel.addView(View(this).apply { setBackgroundColor(Color.parseColor("#1D4ED8")) },
+        panel.addView(View(this).apply { setBackgroundColor(Ui.PRIMARY) },
             LinearLayout.LayoutParams(Ui.MATCH, dp(2)))
 
         fun row(label: String, right: View, labelSp: Float = 17f): LinearLayout =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = Ui.round(this@OverlayService, Color.parseColor("#0F121C"), 22, Color.parseColor("#1C2130"), 1)
+                background = Ui.round(this@OverlayService, Ui.CARD, 22, Ui.BORDER, 1)
                 setPadding(dp(18), 0, dp(18), 0)
-                addView(Ui.text(this@OverlayService, label, labelSp, Color.WHITE, true), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+                addView(Ui.text(this@OverlayService, label, labelSp, Ui.TEXT, true), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
                 addView(right)
                 layoutParams = LinearLayout.LayoutParams(Ui.MATCH, dp(60)).apply { topMargin = dp(12) }
             }
@@ -269,6 +262,13 @@ class OverlayService : Service() {
 
         tHide = ToggleSwitch(this) { on -> pendingHide = on }
         panel.addView(row("Hide Icon", tHide.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(30)) }))
+
+        panel.addView(row("Auto Klik & Shift", Ui.text(this, "BUKA ▸", 14f, NEON, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            isClickable = true
+            setOnClickListener { closeMenu(); auto.open() }
+        }, 15f))
 
         val sel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -284,7 +284,7 @@ class OverlayService : Service() {
                 modeText.text = MODES[i]
             }
         }
-        modeText = Ui.text(this, MODES[modeIdx()], 13f, Color.parseColor("#9CA3AF"), true).apply {
+        modeText = Ui.text(this, MODES[modeIdx()], 13f, Ui.TEXT2, true).apply {
             gravity = Gravity.CENTER
             minWidth = dp(96)
         }
@@ -294,7 +294,7 @@ class OverlayService : Service() {
         panel.addView(Ui.text(this, "EnteR>_", 22f, NEON, true).apply {
             gravity = Gravity.CENTER
             setShadowLayer(14f, 0f, 0f, NEON)
-            background = Ui.ripple(this@OverlayService, Ui.round(this@OverlayService, Color.parseColor("#050A14"), 29, NEON, 3), 29)
+            background = Ui.ripple(this@OverlayService, Ui.round(this@OverlayService, Ui.BG, 29, NEON, 3), 29)
             isClickable = true
             setOnClickListener { applyEnter() }
             Ui.pressable(this)
@@ -304,6 +304,7 @@ class OverlayService : Service() {
         menu = panel
         val menuW = minOf(dp(320), resources.displayMetrics.widthPixels - dp(32))
         menuLp = overlayParams(menuW, Ui.WRAP).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(60) }
+        Themed.blur(this, menuLp)
     }
 
     private fun modeIdx(): Int = (Store.get(this, "ov_mode").toIntOrNull() ?: 0).coerceIn(0, MODES.size - 1)
@@ -333,7 +334,7 @@ class OverlayService : Service() {
         if (hide) {
             bubbleHidden = true
             bubble?.visibility = View.GONE
-            Toast.makeText(this, "Ikon disembunyikan. Tampilkan lagi lewat tombol di notifikasi.", Toast.LENGTH_LONG).show()
+            Themed.toast(this, "Ikon disembunyikan. Tampilkan lagi lewat tombol di notifikasi.")
         }
         pendingHide = false
     }
@@ -384,22 +385,22 @@ class OverlayService : Service() {
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#CC101418"))
+            setBackgroundColor(Ui.BG)
         }
-        scanBtn = Button(this).apply { text = "Scan"; setOnClickListener { scan() } }
-        injectBtn = Button(this).apply { text = "INJECT"; visibility = View.GONE; setOnClickListener { doInject() } }
-        val closeBtn = Button(this).apply { text = "Tutup"; setOnClickListener { setWindowMode(0) } }
-        bar.addView(scanBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(injectBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(closeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        scanBtn = themedBtn("Scan") { scan() }
+        injectBtn = themedBtn("INJECT") { doInject() }.apply { visibility = View.GONE }
+        val closeBtn = themedBtn("Tutup") { setWindowMode(0) }
+        bar.addView(scanBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
+        bar.addView(injectBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
+        bar.addView(closeBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
         r.addView(bar)
 
         answer = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 14f; setPadding(dp(10), dp(8), dp(10), dp(8))
+            setTextColor(Ui.TEXT); typeface = Theme.cur.face(0); textSize = 14f; setPadding(dp(10), dp(8), dp(10), dp(8))
             setTextIsSelectable(true)
         }
         answerScroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#E6101418"))
+            background = Ui.round(this@OverlayService, Ui.CARD, 12, Ui.BORDER, 2)
             visibility = View.GONE
             addView(answer)
         }
@@ -598,7 +599,27 @@ class OverlayService : Service() {
         try { block() } finally { ui.post { setTouchable(true) } }
     }
 
+    private fun themedBtn(label: String, onClick: () -> Unit): TextView =
+        Ui.button(this, label, Ui.round(this, Ui.CARD, 12, Ui.BORDER, 1), Ui.TEXT, heightDp = 46, onClick = onClick)
+
+    /** Bangun ulang semua jendela mengambang dengan tema baru; izin rekam layar tetap dipakai. */
+    private fun retheme() {
+        val x = bubbleLp.x; val y = bubbleLp.y
+        closeMenu()
+        setWindowMode(0)
+        auto.destroy()
+        bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        buildScanWindow()
+        auto = Automation(this, wm, ui) { val (w, h, _) = screenSize(); Pair(w, h) }
+        buildMenu()
+        buildBubble()
+        bubbleLp.x = x; bubbleLp.y = y
+        bubble?.let { wm.updateViewLayout(it, bubbleLp); if (bubbleHidden) it.visibility = View.GONE }
+    }
+
     override fun onDestroy() {
+        running = false
+        if (::auto.isInitialized) auto.destroy()
         if (scanAttached) try { wm.removeView(scanRoot) } catch (_: Exception) {}
         if (menuOpen) try { wm.removeView(menu) } catch (_: Exception) {}
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }

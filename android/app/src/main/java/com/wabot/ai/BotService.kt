@@ -13,13 +13,10 @@ class BotService : Service() {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Theme.load(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("bot", "Bot WhatsApp", NotificationManager.IMPORTANCE_LOW))
-        val n: Notification = Notification.Builder(this, "bot")
-            .setContentTitle("Bot WhatsApp AI aktif")
-            .setContentText("Kirim pesan ke diri sendiri di WhatsApp untuk bertanya")
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .build()
+        val n = Themed.notification(this, 1)
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {

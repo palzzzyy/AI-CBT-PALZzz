@@ -20,13 +20,14 @@ class LoginActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        Theme.load(this)
         if (Auth.current(this) != null) { goMain(); return }
 
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
+        window.statusBarColor = Ui.BG
+        window.navigationBarColor = Ui.BG
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
-        val blue = Color.parseColor("#0047C8")
+        val blue = Ui.PRIMARY
         val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
 
         val col = LinearLayout(this).apply {
@@ -38,15 +39,15 @@ class LoginActivity : Activity() {
             text = "AI CBT PALZzz"
             textSize = 34f
             typeface = serifBold
-            setTextColor(Color.parseColor("#0A5CFF"))
+            setTextColor(Ui.SECONDARY)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(40))
         })
 
         val input = EditText(this).apply {
             hint = "Masukkan KEY AI CBT PALZzz Mu"
-            setHintTextColor(Color.parseColor("#4DA6FF"))
-            setTextColor(Color.WHITE)
+            setHintTextColor(Ui.tint(Ui.ON, 0xAA))
+            setTextColor(Ui.ON)
             textSize = 17f
             typeface = serifBold
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -73,15 +74,16 @@ class LoginActivity : Activity() {
         }
         input.setOnEditorActionListener { _, _, _ -> doLogin(); true }
 
-        col.addView(Ui.button(this, "EnteR>_", Ui.round(this, blue, 22), Color.WHITE, heightDp = 60) { doLogin() }.apply {
+        col.addView(Ui.button(this, "EnteR>_", Ui.round(this, blue, 22), Ui.ON, heightDp = 60) { doLogin() }.apply {
             typeface = serifBold
             textSize = 22f
             (layoutParams as LinearLayout.LayoutParams).topMargin = dp(14)
         })
         col.addView(err)
 
+        Ui.applyFont(col)
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(Ui.BG)
             isFillViewport = true
             addView(col, ViewGroup.LayoutParams(Ui.MATCH, Ui.MATCH))
         })

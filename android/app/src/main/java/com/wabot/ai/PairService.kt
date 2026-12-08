@@ -37,13 +37,10 @@ class PairService : Service() {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Theme.load(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("pair", "Pairing ADB", NotificationManager.IMPORTANCE_LOW))
-        val n: Notification = Notification.Builder(this, "pair")
-            .setContentTitle("Pairing ADB nirkabel")
-            .setContentText("Isi port dan kode pairing di panel mengambang")
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .build()
+        val n = Themed.notification(this, 3)
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(3, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else startForeground(3, n)
@@ -67,10 +64,10 @@ class PairService : Service() {
     private fun buildPanel() {
         val p = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.round(this@PairService, Color.parseColor("#05080F"), 24, Color.parseColor("#1D4ED8"), 2)
+            background = Ui.round(this@PairService, Ui.BG, 24, Ui.PRIMARY, 2)
             setPadding(dp(16), dp(14), dp(16), dp(16))
         }
-        p.addView(Ui.text(this, "Pairing ADB Nirkabel", 16f, Color.WHITE, true))
+        p.addView(Ui.text(this, "Pairing ADB Nirkabel", 16f, Ui.TEXT, true))
         p.addView(Ui.text(
             this,
             "1) Buka Opsi Developer > Debugging nirkabel > Pasangkan perangkat dengan kode pairing.\n" +
@@ -87,7 +84,7 @@ class PairService : Service() {
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(
-            Ui.button(this, "Pairing", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 14), Color.WHITE, heightDp = 46) {
+            Ui.button(this, "Pairing", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 14), Ui.ON, heightDp = 46) {
                 val pt = port.text.toString().trim().toIntOrNull()
                 val cd = code.text.toString().trim()
                 if (pt == null || cd.length < 6) { status.text = "Isi port dan kode 6 digit dulu."; return@button }
@@ -127,6 +124,7 @@ class PairService : Service() {
             y = dp(40)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
         }
+        Ui.applyFont(p)
         panel = p
         wm.addView(p, lp)
     }
