@@ -27,3 +27,10 @@ Di menu ikon bulat > "Auto Klik & Shift":
 - **Auto Shift**: geser layar atas/bawah/kiri/kanan berulang dengan jeda dan durasi yang bisa diatur.
 
 Aktifkan dulu layanan Aksesibilitas "AI PALZzz Auto Klik" (tombol di halaman utama). Tanpa itu, ADB nirkabel dipakai sebagai cadangan.
+
+## Scanning Google AI
+Menu ikon bulat > "Scanning Google AI" > AKTIFKAN:
+- Kotak area dengan 4 titik biru muncul di atas aplikasi lain. Geser kotaknya, tarik titik biru untuk mengubah ukuran sesuai soal.
+- Tekan ✓: area difoto, teks dibaca di HP (ML Kit OCR), lalu jendela mengambang "Google AI Mode" terbuka dan langsung menjawab.
+- Tekan ✕ untuk batal. Jendela jawaban bisa digeser lewat judul, diperbesar lewat pojok kanan-bawah, ditutup dengan tombol ✕ merah.
+- Ketuk kolom di jendela Google untuk bertanya lanjutan (login Google juga bisa).

@@ -89,6 +89,7 @@ class OverlayService : Service() {
     private val ui = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var auto: Automation
+    private lateinit var gscan: GoogleScan
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
@@ -133,6 +134,7 @@ class OverlayService : Service() {
         setupCapture()
         buildScanWindow()
         auto = Automation(this, wm, ui) { val (w, h, _) = screenSize(); Pair(w, h) }
+        gscan = GoogleScan(this, wm, ui, ::grabBitmap)
         buildMenu()
         buildBubble()
         running = true
@@ -259,6 +261,17 @@ class OverlayService : Service() {
 
         tInject = ToggleSwitch(this) { on -> setWindowMode(if (on) 2 else if (windowMode == 2) 0 else windowMode) }
         panel.addView(row("Auto Jawab (INJECT)", tInject.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(30)) }, 15f))
+
+        panel.addView(row("Scanning Google AI", Ui.text(this, "AKTIFKAN ▸", 13f, NEON, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            isClickable = true
+            setOnClickListener {
+                closeMenu()
+                setWindowMode(0)
+                gscan.startSelect()
+            }
+        }, 15f))
 
         tHide = ToggleSwitch(this) { on -> pendingHide = on }
         panel.addView(row("Hide Icon", tHide.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(30)) }))
@@ -509,6 +522,34 @@ class OverlayService : Service() {
         }, 300)
     }
 
+    /** Foto area layar sebagai Bitmap penuh-resolusi (untuk OCR). View kita disembunyikan sebentar supaya tidak ikut terfoto. */
+    private fun grabBitmap(rect: Rect, extraHide: List<View>, onFail: () -> Unit, onDone: (Bitmap) -> Unit) {
+        val base: List<View> = listOfNotNull<View>(bubble, scanRoot.takeIf { scanAttached }, menu.takeIf { menuOpen })
+        val hide = (base + extraHide).filter { it.visibility == View.VISIBLE }
+        hide.forEach { it.visibility = View.INVISIBLE }
+        fun restore() = hide.forEach { it.visibility = View.VISIBLE }
+
+        fun attempt(n: Int) {
+            val img = reader?.acquireLatestImage()
+            if (img == null) {
+                if (n < 4) { ui.postDelayed({ attempt(n + 1) }, 200); return }
+                restore(); onFail(); return
+            }
+            val bmp: Bitmap? = try {
+                val plane = img.planes[0]
+                val full = Bitmap.createBitmap(plane.rowStride / plane.pixelStride, img.height, Bitmap.Config.ARGB_8888)
+                full.copyPixelsFromBuffer(plane.buffer)
+                val cx = rect.left.coerceIn(0, img.width - 1); val cy = rect.top.coerceIn(0, img.height - 1)
+                val cw = rect.width().coerceAtMost(img.width - cx).coerceAtLeast(1)
+                val ch = rect.height().coerceAtMost(img.height - cy).coerceAtLeast(1)
+                Bitmap.createBitmap(full, cx, cy, cw, ch)
+            } catch (_: Throwable) { null } finally { img.close() }
+            restore()
+            if (bmp == null) onFail() else onDone(bmp)
+        }
+        ui.postDelayed({ attempt(0) }, 350)
+    }
+
     private fun scan() {
         capture({ showAnswer("Gagal mengambil layar, coba lagi.") }) { jpeg, _ ->
             showAnswer("Memindai dan berpikir...")
@@ -605,6 +646,7 @@ class OverlayService : Service() {
     /** Bangun ulang semua jendela mengambang dengan tema baru; izin rekam layar tetap dipakai. */
     private fun retheme() {
         val x = bubbleLp.x; val y = bubbleLp.y
+        gscan.closeAll()
         closeMenu()
         setWindowMode(0)
         auto.destroy()
@@ -620,6 +662,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         running = false
         if (::auto.isInitialized) auto.destroy()
+        if (::gscan.isInitialized) gscan.destroy()
         if (scanAttached) try { wm.removeView(scanRoot) } catch (_: Exception) {}
         if (menuOpen) try { wm.removeView(menu) } catch (_: Exception) {}
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.wabot.ai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.1"
+        versionCode = 3
+        versionName = "2.2"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -47,4 +47,6 @@ dependencies {
     implementation("org.conscrypt:conscrypt-android:2.5.3")
     implementation("org.bouncycastle:bcprov-jdk18on:1.81")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.81")
+    // OCR on-device (model Latin ikut di dalam APK) untuk fitur Scanning Google AI
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }
