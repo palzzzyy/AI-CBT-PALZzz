@@ -28,6 +28,16 @@ Di menu ikon bulat > "Auto Klik & Shift":
 
 Aktifkan dulu layanan Aksesibilitas "AI PALZzz Auto Klik" (tombol di halaman utama). Tanpa itu, ADB nirkabel dipakai sebagai cadangan.
 
+## Metode Tangkap Layar (Transmisi Layar / ADB Nirkabel)
+Scan, INJECT dan Scanning AI perlu memotret layar. Ada 2 cara, pilih sesuka hati:
+- **Transmisi Layar** (bawaan): memakai izin rekam/tangkap layar Android. Kekurangan: bisa bentrok dengan perekam layar aplikasi lain.
+- **ADB Nirkabel**: memotret lewat `screencap` melalui Debugging nirkabel, **tanpa transmisi layar**. Rekam layar aplikasi lain tidak ikut berhenti saat Scan.
+
+Memilih: halaman **Fitur > Metode Tangkap Layar**, atau di menu ikon bulat baris **Tangkap Layar** (panah < >).
+Pertama kali memilih ADB: lakukan **Pairing ADB** sekali (Opsi Developer > Debugging nirkabel > Pasangkan dengan kode pairing, isi port + kode di panel), lalu **Hubungkan ADB**.
+Syarat: WiFi harus tersambung (Debugging nirkabel mati bila WiFi putus), dan setelah HP restart / Debugging nirkabel dimatikan-dinyalakan, tekan Hubungkan ADB lagi (pairing tidak perlu diulang).
+Catatan: layar aplikasi yang diproteksi (FLAG_SECURE, mis. banking/DRM) tetap tampil hitam di kedua metode.
+
 ## Scanning Google AI
 Menu ikon bulat > "Scanning Google AI" > AKTIFKAN:
 - Kotak area dengan 4 titik biru muncul di atas aplikasi lain. Geser kotaknya, tarik titik biru untuk mengubah ukuran sesuai soal.

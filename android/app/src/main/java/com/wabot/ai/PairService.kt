@@ -129,6 +129,11 @@ class PairService : Service() {
         wm.addView(p, lp)
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null

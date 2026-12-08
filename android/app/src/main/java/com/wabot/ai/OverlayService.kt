@@ -27,10 +27,12 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.View.MeasureSpec
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
@@ -50,9 +52,23 @@ class OverlayService : Service() {
         const val ACTION_SHOW = "com.wabot.ai.SHOW_ICON"
         const val ACTION_THEME = "com.wabot.ai.RETHEME"
         var running = false
+        const val ACTION_PROJECTION = "com.wabot.ai.PROJECTION_RESULT"
         const val ACTION_STOP = "com.wabot.ai.STOP_OVERLAY"
+        /** Lepaskan transmisi layar yang aktif (dipakai saat pengguna pindah ke mode ADB dari aplikasi). */
+        const val ACTION_RELEASE = "com.wabot.ai.RELEASE_CAPTURE"
         private val MODES = arrayOf("GABUNGAN", "GROQ", "GEMINI", "OPENROUTER", "V5 KUSTOM")
         private val NEON get() = Ui.SECONDARY
+        const val CAP_PROJECTION = "proj"
+        const val CAP_ADB = "adb"
+        /** Metode tangkap layar yang dipilih pengguna (Store "cap_mode"). Bawaan: transmisi layar. */
+        fun capMode(c: Context): String = if (Store.get(c, "cap_mode") == CAP_ADB) CAP_ADB else CAP_PROJECTION
+    }
+
+    /** ScrollView yang tingginya dibatasi, supaya menu panjang tetap muat di layar kecil. */
+    private class MaxHeightScroll(c: Context, private val maxH: Int) : ScrollView(c) {
+        override fun onMeasure(w: Int, h: Int) {
+            super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
+        }
     }
 
     private val wm by lazy { getSystemService(Context.WINDOW_SERVICE) as WindowManager }
@@ -74,12 +90,13 @@ class OverlayService : Service() {
     private var bubbleHidden = false
 
     // menu
-    private var menu: LinearLayout? = null
+    private var menu: View? = null
     private lateinit var menuLp: WindowManager.LayoutParams
     private lateinit var tScan: ToggleSwitch
     private lateinit var tInject: ToggleSwitch
     private lateinit var tHide: ToggleSwitch
     private lateinit var modeText: TextView
+    private lateinit var capText: TextView
     private lateinit var gsText: TextView
     private var menuOpen = false
     private var pendingHide = false
@@ -87,6 +104,9 @@ class OverlayService : Service() {
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
     private var vd: VirtualDisplay? = null
+    private var projectionCallback: MediaProjection.Callback? = null
+    // aksi scan yang menunggu izin tangkap layar: (lanjutkan, gagal)
+    private var pending: Pair<() -> Unit, () -> Unit>? = null
     private val ui = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var auto: Automation
@@ -108,31 +128,25 @@ class OverlayService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_RELEASE -> { if (bubble != null) stopProjection() else stopSelf(); return START_NOT_STICKY }
+            ACTION_PROJECTION -> {
+                if (bubble != null) onProjectionResult(intent) else stopSelf()
+                return START_NOT_STICKY
+            }
         }
         if (bubble != null) return START_NOT_STICKY
 
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("overlay", "Jendela mengambang", NotificationManager.IMPORTANCE_LOW))
         val n = Themed.notification(this, 2)
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else startForeground(2, n)
+        // ikon mengambang TIDAK memakai transmisi layar
+        goForeground(false)
 
         if (Auth.current(this) == null) { stopSelf(); return START_NOT_STICKY }
-        val code = intent?.getIntExtra("code", 0) ?: 0
-        @Suppress("DEPRECATION")
-        val data = intent?.getParcelableExtra<Intent>("data")
-        if (code != Activity.RESULT_OK || data == null) { stopSelf(); return START_NOT_STICKY }
+        if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
 
         NetBinder.start(this, "overlay")
         Native.setConfig(Store.configJson(this))
-        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projection = mpm.getMediaProjection(code, data).also {
-            it.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() { ui.post { stopSelf() } }
-            }, ui)
-        }
-        setupCapture()
         buildScanWindow()
         auto = Automation(this, wm, ui) { val (w, h, _) = screenSize(); Pair(w, h) }
         gscan = GoogleScan(this, wm, ui, ::grabBitmap)
@@ -149,6 +163,80 @@ class OverlayService : Service() {
         return Triple(b?.width() ?: dm.widthPixels, b?.height() ?: dm.heightPixels, dm.densityDpi)
     }
 
+    // ------------------------------------------------- transmisi layar (hanya saat scan)
+
+    private fun goForeground(capturing: Boolean) {
+        val n = Themed.notification(this, 2)
+        when {
+            Build.VERSION.SDK_INT >= 34 -> startForeground(
+                2, n,
+                if (capturing) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+            Build.VERSION.SDK_INT >= 29 -> startForeground(
+                2, n,
+                if (capturing) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                else ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+            )
+            else -> startForeground(2, n)
+        }
+    }
+
+    /** Jalankan aksi bila tangkap layar sudah aktif; kalau belum, minta izin dulu. */
+    private fun withProjection(onFail: () -> Unit, action: () -> Unit) {
+        if (reader != null) { action(); return }
+        if (pending != null) return
+        pending = Pair(action, onFail)
+        try {
+            startActivity(Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            pending = null
+            onFail()
+        }
+    }
+
+    private fun onProjectionResult(intent: Intent) {
+        val p = pending
+        pending = null
+        val code = intent.getIntExtra("code", Activity.RESULT_CANCELED)
+        @Suppress("DEPRECATION")
+        val data = intent.getParcelableExtra<Intent>("data")
+        if (code != Activity.RESULT_OK || data == null) { p?.second?.invoke(); return }
+        try {
+            goForeground(true) // wajib sebelum getMediaProjection di Android 14+
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val mp = mpm.getMediaProjection(code, data)!!
+            val cb = object : MediaProjection.Callback() {
+                // diputus sistem (mis. perekam layar dimulai): ikon tetap ada
+                override fun onStop() { stopProjection() }
+            }
+            mp.registerCallback(cb, ui)
+            projection = mp
+            projectionCallback = cb
+            setupCapture()
+            // tunggu dialog izin hilang dari layar sebelum memotret
+            ui.postDelayed({ p?.first?.invoke() }, 700)
+        } catch (_: Exception) {
+            stopProjection()
+            p?.second?.invoke()
+        }
+    }
+
+    private fun releaseCapture() {
+        val mp = projection
+        projection = null
+        projectionCallback?.let { mp?.unregisterCallback(it) }
+        projectionCallback = null
+        vd?.release(); vd = null
+        reader?.close(); reader = null
+        mp?.stop()
+    }
+
+    private fun stopProjection() {
+        releaseCapture()
+        if (running) goForeground(false)
+    }
+
     private fun setupCapture() {
         val (w, h, dpi) = screenSize()
         reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
@@ -156,6 +244,44 @@ class OverlayService : Service() {
             "scan", w, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             reader!!.surface, null, null
         )
+    }
+
+    // ------------------------------------------------- pilihan metode tangkap layar
+
+    private fun useAdb() = capMode(this) == CAP_ADB
+
+    private fun capLabel() = if (useAdb()) "ADB NIRKABEL" else "TRANSMISI"
+
+    private fun setCapMode(m: String) {
+        Store.put(this, "cap_mode" to m)
+        capText.text = capLabel()
+        if (m == CAP_ADB) {
+            stopProjection() // lepaskan transmisi layar supaya perekam layar lain tidak terputus
+            Themed.toast(this, "Mode ADB Nirkabel: tanpa transmisi layar. Memeriksa koneksi...")
+            io.execute {
+                val ok = (AdbHelper.connected && AdbHelper.test(this)) || AdbHelper.connect(this)
+                ui.post {
+                    if (ok) Themed.toast(this, "ADB terhubung. Scan tidak akan mengganggu rekam layar.")
+                    else {
+                        Themed.toast(this, "ADB belum terhubung. Isi port dan kode pairing di panel.")
+                        openPairPanel()
+                    }
+                }
+            }
+        } else {
+            Themed.toast(this, "Mode Transmisi Layar: izin diminta saat Scan pertama.")
+        }
+    }
+
+    /** Panel pairing mengambang (PairService) + halaman Opsi Developer, langsung dari ikon bulat. */
+    private fun openPairPanel() {
+        if (!Settings.canDrawOverlays(this)) return
+        try {
+            startForegroundService(Intent(this, PairService::class.java))
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {}
+        } catch (_: Exception) {}
     }
 
     private fun overlayParams(w: Int, h: Int) = WindowManager.LayoutParams(
@@ -296,6 +422,33 @@ class OverlayService : Service() {
             }
         }, 15f))
 
+        val capSel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun capArrow(a: String) = Ui.text(this, a, 22f, NEON, true).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener { setCapMode(if (capMode(this@OverlayService) == CAP_ADB) CAP_PROJECTION else CAP_ADB) }
+        }
+        capText = Ui.text(this, capLabel(), 12f, Ui.TEXT2, true).apply {
+            gravity = Gravity.CENTER
+            minWidth = dp(96)
+        }
+        capSel.addView(capArrow("<")); capSel.addView(capText); capSel.addView(capArrow(">"))
+        panel.addView(row("Tangkap Layar", capSel, 15f))
+
+        panel.addView(row("Transmisi Layar", Ui.text(this, "MATIKAN ■", 13f, NEON, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            isClickable = true
+            setOnClickListener {
+                stopProjection()
+                Themed.toast(this@OverlayService, "Transmisi layar mati. Rekam layar bisa dipakai.")
+            }
+        }, 15f))
+
         tHide = ToggleSwitch(this) { on -> pendingHide = on }
         panel.addView(row("Hide Icon", tHide.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(30)) }))
 
@@ -337,7 +490,11 @@ class OverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(Ui.MATCH, dp(58)).apply { topMargin = dp(18) }
         })
 
-        menu = panel
+        val maxH = resources.displayMetrics.heightPixels - dp(60) - dp(24)
+        menu = MaxHeightScroll(this, maxH).apply {
+            isVerticalScrollBarEnabled = false
+            addView(panel)
+        }
         val menuW = minOf(dp(320), resources.displayMetrics.widthPixels - dp(32))
         menuLp = overlayParams(menuW, Ui.WRAP).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(60) }
         Themed.blur(this, menuLp)
@@ -353,6 +510,7 @@ class OverlayService : Service() {
         pendingHide = false
         tHide.setOn(false, false)
         modeText.text = MODES[modeIdx()]
+        capText.text = capLabel()
         gsText.text = GoogleScan.VERSIONS[GoogleScan.versionIdx(this)].first
         wm.addView(m, menuLp)
         menuOpen = true
@@ -506,53 +664,25 @@ class OverlayService : Service() {
 
     // ------------------------------------------------------- ambil gambar
 
-    /** Foto area kotak hijau. Semua elemen kita disembunyikan sebentar supaya tidak ikut terfoto. */
-    private fun capture(onFail: () -> Unit, onDone: (ByteArray, Rect) -> Unit) {
-        val r = scanRoot ?: return
-        val loc = IntArray(2)
-        box.getLocationOnScreen(loc)
-        val x = loc[0]; val y = loc[1]; val w = box.width; val h = box.height
-
-        r.visibility = View.INVISIBLE
-        val bubbleWasVisible = bubble?.visibility == View.VISIBLE
-        if (bubbleWasVisible) bubble?.visibility = View.INVISIBLE
-        if (menuOpen) menu?.visibility = View.INVISIBLE
-
-        ui.postDelayed({
-            val img = reader?.acquireLatestImage()
-            r.visibility = View.VISIBLE
-            if (bubbleWasVisible) bubble?.visibility = View.VISIBLE
-            menu?.visibility = View.VISIBLE
-            if (img == null) { onFail(); return@postDelayed }
-            val result: Pair<ByteArray, Rect> = try {
-                val plane = img.planes[0]
-                val bmp = Bitmap.createBitmap(plane.rowStride / plane.pixelStride, img.height, Bitmap.Config.ARGB_8888)
-                bmp.copyPixelsFromBuffer(plane.buffer)
-                val cx = x.coerceIn(0, img.width - 1); val cy = y.coerceIn(0, img.height - 1)
-                val cw = w.coerceAtMost(img.width - cx).coerceAtLeast(1)
-                val ch = h.coerceAtMost(img.height - cy).coerceAtLeast(1)
-                val raw = Bitmap.createBitmap(bmp, cx, cy, cw, ch)
-                // kecilkan bila terlalu besar supaya semua AI penglihat mau menerimanya
-                val maxSide = maxOf(raw.width, raw.height)
-                val crop = if (maxSide > 1280) {
-                    val sc = 1280f / maxSide
-                    Bitmap.createScaledBitmap(raw, (raw.width * sc).toInt().coerceAtLeast(1), (raw.height * sc).toInt().coerceAtLeast(1), true)
-                } else raw
-                val bos = ByteArrayOutputStream()
-                crop.compress(Bitmap.CompressFormat.JPEG, 90, bos)
-                Pair(bos.toByteArray(), Rect(cx, cy, cx + cw, cy + ch))
-            } finally { img.close() }
-            onDone(result.first, result.second)
-        }, 300)
+    /** Sembunyikan jendela kita sesaat supaya tidak ikut terfoto; hasilnya fungsi untuk menampilkannya lagi. */
+    private fun hideForShot(extra: List<View>): () -> Unit {
+        val base: List<View> = listOfNotNull<View>(bubble, scanRoot.takeIf { scanAttached }, menu.takeIf { menuOpen })
+        val hide = (base + extra).filter { it.visibility == View.VISIBLE }
+        hide.forEach { it.visibility = View.INVISIBLE }
+        return { hide.forEach { it.visibility = View.VISIBLE } }
     }
 
-    /** Foto area layar sebagai Bitmap penuh-resolusi (untuk OCR). View kita disembunyikan sebentar supaya tidak ikut terfoto. */
-    private fun grabBitmap(rect: Rect, extraHide: List<View>, onFail: () -> Unit, onDone: (Bitmap) -> Unit) {
-        val base: List<View> = listOfNotNull<View>(bubble, scanRoot.takeIf { scanAttached }, menu.takeIf { menuOpen })
-        val hide = (base + extraHide).filter { it.visibility == View.VISIBLE }
-        hide.forEach { it.visibility = View.INVISIBLE }
-        fun restore() = hide.forEach { it.visibility = View.VISIBLE }
+    /**
+     * Ambil satu frame layar penuh sebagai Bitmap sesuai metode pilihan:
+     * ADB nirkabel (tanpa transmisi layar) atau MediaProjection. [onFrame]/[onFail] selalu di thread UI.
+     */
+    private fun grabFrame(extraHide: List<View>, onFail: () -> Unit, onFrame: (Bitmap) -> Unit) {
+        if (useAdb()) grabViaAdb(extraHide, onFail, onFrame)
+        else withProjection(onFail) { grabViaProjection(extraHide, onFail, onFrame) }
+    }
 
+    private fun grabViaProjection(extraHide: List<View>, onFail: () -> Unit, onFrame: (Bitmap) -> Unit) {
+        val restore = hideForShot(extraHide)
         fun attempt(n: Int) {
             val img = reader?.acquireLatestImage()
             if (img == null) {
@@ -561,17 +691,87 @@ class OverlayService : Service() {
             }
             val bmp: Bitmap? = try {
                 val plane = img.planes[0]
-                val full = Bitmap.createBitmap(plane.rowStride / plane.pixelStride, img.height, Bitmap.Config.ARGB_8888)
-                full.copyPixelsFromBuffer(plane.buffer)
-                val cx = rect.left.coerceIn(0, img.width - 1); val cy = rect.top.coerceIn(0, img.height - 1)
-                val cw = rect.width().coerceAtMost(img.width - cx).coerceAtLeast(1)
-                val ch = rect.height().coerceAtMost(img.height - cy).coerceAtLeast(1)
-                Bitmap.createBitmap(full, cx, cy, cw, ch)
+                val padded = Bitmap.createBitmap(plane.rowStride / plane.pixelStride, img.height, Bitmap.Config.ARGB_8888)
+                padded.copyPixelsFromBuffer(plane.buffer)
+                Bitmap.createBitmap(padded, 0, 0, img.width, img.height)
             } catch (_: Throwable) { null } finally { img.close() }
             restore()
-            if (bmp == null) onFail() else onDone(bmp)
+            if (bmp == null) onFail() else onFrame(bmp)
         }
         ui.postDelayed({ attempt(0) }, 350)
+    }
+
+    private fun grabViaAdb(extraHide: List<View>, onFail: () -> Unit, onFrame: (Bitmap) -> Unit) {
+        fun fail(msg: String, needPair: Boolean) {
+            Themed.toast(this, "ADB: $msg")
+            if (needPair) openPairPanel()
+            onFail()
+        }
+        io.execute {
+            // sambungkan dulu selagi jendela masih terlihat (bisa makan beberapa detik)
+            val ready = AdbHelper.connected || AdbHelper.connect(this)
+            if (!ready) { ui.post { fail(AdbHelper.lastError.ifBlank { "belum terhubung" }, true) }; return@execute }
+            ui.post {
+                val restore = hideForShot(extraHide)
+                ui.postDelayed({
+                    io.execute {
+                        var bmp: Bitmap? = null
+                        var err = ""
+                        try { bmp = AdbHelper.screenshot(this) } catch (t: Throwable) { err = t.message ?: t.toString() }
+                        ui.post {
+                            restore()
+                            val b = bmp
+                            if (b != null) onFrame(b)
+                            else fail(err.ifBlank { "gagal mengambil layar" } + ". Coba lagi.", false)
+                        }
+                    }
+                }, 250)
+            }
+        }
+    }
+
+    /** Potong area layar [r] (koordinat layar) dari frame; aman bila resolusi frame beda dengan ukuran jendela. */
+    private fun cropFrame(f: Bitmap, r: Rect): Bitmap {
+        val (sw, sh, _) = screenSize()
+        val kx = f.width.toFloat() / sw
+        val ky = f.height.toFloat() / sh
+        val l = (r.left * kx).toInt().coerceIn(0, f.width - 1)
+        val t = (r.top * ky).toInt().coerceIn(0, f.height - 1)
+        val cw = (r.width() * kx).toInt().coerceIn(1, f.width - l)
+        val ch = (r.height() * ky).toInt().coerceIn(1, f.height - t)
+        return Bitmap.createBitmap(f, l, t, cw, ch)
+    }
+
+    /** Foto area kotak hijau (JPEG + posisinya di layar). */
+    private fun capture(onFail: () -> Unit, onDone: (ByteArray, Rect) -> Unit) {
+        grabFrame(emptyList(), onFail) { frame ->
+            val loc = IntArray(2)
+            box.getLocationOnScreen(loc)
+            val (sw, sh, _) = screenSize()
+            val x = loc[0].coerceIn(0, sw - 1); val y = loc[1].coerceIn(0, sh - 1)
+            val rect = Rect(x, y, (x + box.width).coerceIn(x + 1, sw), (y + box.height).coerceIn(y + 1, sh))
+            val result: ByteArray = try {
+                val raw = cropFrame(frame, rect)
+                // kecilkan bila terlalu besar supaya semua AI penglihat mau menerimanya
+                val maxSide = maxOf(raw.width, raw.height)
+                val crop = if (maxSide > 1280) {
+                    val sc = 1280f / maxSide
+                    Bitmap.createScaledBitmap(raw, (raw.width * sc).toInt().coerceAtLeast(1), (raw.height * sc).toInt().coerceAtLeast(1), true)
+                } else raw
+                val bos = ByteArrayOutputStream()
+                crop.compress(Bitmap.CompressFormat.JPEG, 90, bos)
+                bos.toByteArray()
+            } catch (_: Throwable) { onFail(); return@grabFrame }
+            onDone(result, rect)
+        }
+    }
+
+    /** Foto area layar sebagai Bitmap penuh-resolusi (untuk OCR). */
+    private fun grabBitmap(rect: Rect, extraHide: List<View>, onFail: () -> Unit, onDone: (Bitmap) -> Unit) {
+        grabFrame(extraHide, onFail) { frame ->
+            val bmp = try { cropFrame(frame, rect) } catch (_: Throwable) { null }
+            if (bmp == null) onFail() else onDone(bmp)
+        }
     }
 
     private fun scan() {
@@ -667,7 +867,7 @@ class OverlayService : Service() {
     private fun themedBtn(label: String, onClick: () -> Unit): TextView =
         Ui.button(this, label, Ui.round(this, Ui.CARD, 12, Ui.BORDER, 1), Ui.TEXT, heightDp = 46, onClick = onClick)
 
-    /** Bangun ulang semua jendela mengambang dengan tema baru; izin rekam layar tetap dipakai. */
+    /** Bangun ulang semua jendela mengambang dengan tema baru; tangkap layar yang aktif tetap dipakai. */
     private fun retheme() {
         val x = bubbleLp.x; val y = bubbleLp.y
         gscan.closeAll()
@@ -683,6 +883,12 @@ class OverlayService : Service() {
         bubble?.let { wm.updateViewLayout(it, bubbleLp); if (bubbleHidden) it.visibility = View.GONE }
     }
 
+    /** Aplikasi digeser dari daftar "baru dibuka": ikon ikut hilang. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (rootIntent?.component?.className != ProjectionActivity::class.java.name) stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         running = false
         if (::auto.isInitialized) auto.destroy()
@@ -692,7 +898,9 @@ class OverlayService : Service() {
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         bubble = null
         scanAttached = false; menuOpen = false
-        vd?.release(); reader?.close(); projection?.stop()
+        pending = null
+        ui.removeCallbacksAndMessages(null)
+        releaseCapture()
         io.shutdownNow()
         NetBinder.stop(this, "overlay")
         super.onDestroy()

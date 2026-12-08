@@ -48,12 +48,11 @@ class GoogleScan(
     private val grab: (Rect, List<View>, () -> Unit, (Bitmap) -> Unit) -> Unit
 ) {
     companion object {
-        /** (label di menu, judul jendela) — urutan = V1..V4. Simpan pilihan di Store "gs_ver". */
+        /** (label di menu, judul jendela) — urutan = V1..V3. Simpan pilihan di Store "gs_ver". */
         val VERSIONS = listOf(
             "V1 GOOGLE" to "Google AI Mode",
             "V2 CHATGPT" to "ChatGPT",
-            "V3 GEMINI" to "Gemini",
-            "V4 CLAUDE" to "Claude"
+            "V3 GEMINI" to "Gemini"
         )
         fun versionIdx(c: Context): Int =
             (Store.get(c, "gs_ver").toIntOrNull() ?: 0).coerceIn(0, VERSIONS.size - 1)
@@ -252,7 +251,6 @@ class GoogleScan(
         return when (ver) {
             1 -> Pair("https://chatgpt.com/?q=$e", "chatgpt.com")
             2 -> Pair("https://gemini.google.com/app", "gemini.google.com")
-            3 -> Pair("https://claude.ai/new", "claude.ai")
             else -> Pair("https://www.google.com/search?udm=50&hl=id&q=$e", null)
         }
     }

@@ -1,6 +1,8 @@
 package com.wabot.ai
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import org.bouncycastle.asn1.x500.X500Name
@@ -17,6 +19,10 @@ import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** Pengelola koneksi ADB nirkabel ke HP ini sendiri (pairing satu kali, lalu connect). */
 object AdbHelper {
@@ -90,5 +96,63 @@ object AdbHelper {
         ok
     } catch (_: Throwable) {
         connected = false; false
+    }
+
+    // ------------------------------------------------------------ tangkap layar tanpa transmisi
+
+    private val pool = Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
+
+    /** Baca seluruh keluaran satu layanan adbd (biner-aman). Dibatasi waktu supaya tidak menggantung. */
+    private fun readService(c: Context, service: String, timeoutSec: Long): ByteArray {
+        val task = pool.submit(Callable {
+            val s = manager(c).openStream(service)
+            try {
+                s.openInputStream().readBytes()
+            } finally {
+                (s as? java.io.Closeable)?.close()
+            }
+        })
+        try {
+            return task.get(timeoutSec, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            task.cancel(true)
+            throw java.io.IOException("Waktu habis saat mengambil layar lewat ADB")
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw (e.cause ?: e)
+        }
+    }
+
+    private fun isPng(b: ByteArray) =
+        b.size > 8 && b[0] == 0x89.toByte() && b[1] == 0x50.toByte() && b[2] == 0x4E.toByte() && b[3] == 0x47.toByte()
+
+    /** Adbd lama memakai pty di "shell:" sehingga \n berubah jadi \r\n dan merusak PNG; kembalikan seperti semula. */
+    private fun fixCrlf(b: ByteArray): ByteArray {
+        val out = java.io.ByteArrayOutputStream(b.size)
+        var i = 0
+        while (i < b.size) {
+            if (b[i] == 0x0D.toByte() && i + 1 < b.size && b[i + 1] == 0x0A.toByte()) { out.write(0x0A); i += 2 }
+            else { out.write(b[i].toInt()); i++ }
+        }
+        return out.toByteArray()
+    }
+
+    /**
+     * Foto seluruh layar lewat `screencap` milik adbd. TIDAK memakai MediaProjection, jadi tidak ada
+     * ikon/penanda transmisi layar dan perekam layar aplikasi lain tidak ikut terhenti.
+     * Melempar exception bila ADB belum terhubung atau hasilnya bukan gambar yang valid.
+     */
+    fun screenshot(c: Context): Bitmap {
+        try {
+            // "exec:" = aliran mentah tanpa pty; jika adbd tidak mengenalnya hasilnya kosong, lalu pakai "shell:".
+            var bytes = try { readService(c, "exec:screencap -p", 15) } catch (_: java.io.IOException) { ByteArray(0) }
+            if (!isPng(bytes)) bytes = fixCrlf(readService(c, "shell:screencap -p", 15))
+            if (!isPng(bytes)) throw java.io.IOException("Hasil screencap bukan gambar PNG (${bytes.size} byte)")
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: throw java.io.IOException("Gambar screencap tidak bisa dibaca")
+        } catch (t: Throwable) {
+            connected = false
+            lastError = t.message ?: t.toString()
+            throw t
+        }
     }
 }

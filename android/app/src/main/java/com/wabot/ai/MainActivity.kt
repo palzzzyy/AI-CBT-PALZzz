@@ -10,7 +10,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -105,7 +104,7 @@ class MainActivity : Activity() {
         val homeCol = shell.home()
         val apiCol = pageCol().apply { addView(buildApiCard()); addView(saveButton()) }
         val botCol = pageCol().apply { addView(buildStatusCard()); addView(buildPhoneCard()); addView(buildBotControls()) }
-        val fiturCol = pageCol().apply { addView(buildFiturControls()); addView(buildAdbCard()) }
+        val fiturCol = pageCol().apply { addView(buildFiturControls()); addView(buildCaptureCard()); addView(buildAdbCard()) }
         val profCol = shell.profile()
         pageViews = listOf(homeCol, apiCol, botCol, fiturCol, profCol).map { c ->
             ScrollView(this).apply {
@@ -480,6 +479,65 @@ class MainActivity : Activity() {
     private fun refreshAdb() {
         if (AdbHelper.connected) { adbStatus.text = "ADB: Terhubung"; adbStatus.setTextColor(Ui.OK) }
         else { adbStatus.text = "ADB: Belum terhubung"; adbStatus.setTextColor(Ui.ERR) }
+        if (::capProj.isInitialized) refreshCapture()
+    }
+
+    // ------------------------------------------------------------ metode tangkap layar
+
+    private lateinit var capProj: TextView
+    private lateinit var capAdb: TextView
+    private lateinit var capInfo: TextView
+
+    private fun buildCaptureCard(): View {
+        val card = Ui.card(this)
+        card.addView(Ui.text(this, "Metode Tangkap Layar", 16f, Ui.TEXT, true))
+        card.addView(Ui.text(
+            this,
+            "Dipakai tombol Scan, INJECT dan Scanning AI di ikon mengambang. Pilih ADB Nirkabel bila rekam layar " +
+                "aplikasi lain sering berhenti: cara ini tidak memakai transmisi layar sama sekali.",
+            12.5f, Ui.TEXT2
+        ).apply { setPadding(0, dp(4), 0, dp(2)) })
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        capProj = Ui.button(this, "Transmisi Layar", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT, heightDp = 50) {
+            setCaptureMode(OverlayService.CAP_PROJECTION)
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply { topMargin = dp(10); rightMargin = dp(6) } }
+        capAdb = Ui.button(this, "ADB Nirkabel", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT, heightDp = 50) {
+            setCaptureMode(OverlayService.CAP_ADB)
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply { topMargin = dp(10); leftMargin = dp(6) } }
+        row.addView(capProj); row.addView(capAdb)
+        card.addView(row)
+
+        capInfo = Ui.text(this, "", 12.5f, Ui.TEXT2).apply { setPadding(0, dp(10), 0, 0) }
+        card.addView(capInfo)
+        refreshCapture()
+        return card
+    }
+
+    private fun refreshCapture() {
+        val adb = OverlayService.capMode(this) == OverlayService.CAP_ADB
+        fun style(b: TextView, on: Boolean) {
+            b.background = Ui.ripple(this, if (on) Ui.round(this, Ui.PRIMARY, 16) else Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), 16)
+            b.setTextColor(if (on) Ui.ON else Ui.TEXT)
+        }
+        style(capProj, !adb)
+        style(capAdb, adb)
+        capInfo.text = if (adb) {
+            if (AdbHelper.connected) "Aktif: ADB Nirkabel (terhubung). Tidak ada transmisi layar."
+            else "Aktif: ADB Nirkabel, tetapi ADB belum terhubung. Tekan Pairing ADB / Hubungkan ADB di bawah."
+        } else "Aktif: Transmisi Layar. Izin tangkap layar diminta saat Scan pertama."
+    }
+
+    private fun setCaptureMode(m: String) {
+        Store.put(this, "cap_mode" to m)
+        if (m == OverlayService.CAP_ADB && OverlayService.running) {
+            // lepaskan transmisi layar yang masih aktif di ikon mengambang
+            startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELEASE))
+        }
+        refreshCapture()
+        if (m == OverlayService.CAP_ADB && !AdbHelper.connected) {
+            toast("ADB belum terhubung. Tekan 'Pairing ADB' (sekali saja), lalu 'Hubungkan ADB'.")
+        }
     }
 
     private fun startPair() {
@@ -904,9 +962,8 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        @Suppress("DEPRECATION")
-        startActivityForResult(mpm.createScreenCaptureIntent(), 100)
+        startForegroundService(Intent(this, OverlayService::class.java))
+        moveTaskToBack(true)
     }
 
     @Deprecated("Deprecated in Java")
@@ -922,12 +979,6 @@ class MainActivity : Activity() {
                 }
             }
             return
-        }
-        if (req == 100 && res == RESULT_OK && data != null) {
-            startForegroundService(
-                Intent(this, OverlayService::class.java).putExtra("code", res).putExtra("data", data)
-            )
-            moveTaskToBack(true)
         }
     }
 
