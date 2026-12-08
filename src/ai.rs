@@ -25,6 +25,20 @@ pub struct Config {
     pub custom_model: String, // opsional
     #[serde(default)]
     pub custom_url: String, // opsional (endpoint kompatibel OpenAI)
+    #[serde(default)]
+    pub gemini_model: String, // opsional: ganti model Gemini (V2)
+    #[serde(default)]
+    pub groq_model: String, // opsional: model teks Groq (V1)
+    #[serde(default)]
+    pub groq_vision_model: String, // opsional: model gambar Groq (V1)
+    #[serde(default)]
+    pub openrouter_model: String, // opsional: model OpenRouter (V4)
+}
+
+/// Pakai isian pengguna bila ada, kalau kosong pakai bawaan.
+fn pick<'a>(user: &'a str, default: &'a str) -> &'a str {
+    let u = user.trim();
+    if u.is_empty() { default } else { u }
 }
 
 #[derive(Clone)]
@@ -62,7 +76,7 @@ async fn finish(resp: reqwest::Response, pointer: &str) -> Result<String> {
     let v: Value = resp.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
         let detail = v.to_string();
-        let short: String = detail.chars().take(160).collect();
+        let short: String = detail.chars().take(600).collect();
         return Err(anyhow!("HTTP {} {}", status.as_u16(), short));
     }
     v.pointer(pointer)
@@ -100,7 +114,31 @@ async fn openai_compat(
     finish(resp, "/choices/0/message/content").await
 }
 
+/// Google kadang menolak model lama dengan pesan "... use models/NAMA-BARU".
+/// Ambil NAMA-BARU itu dan coba sekali lagi otomatis.
+fn suggested_model(err: &str) -> Option<String> {
+    let i = err.find("use models/")? + "use models/".len();
+    let name: String = err[i..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_')
+        .collect();
+    if name.is_empty() { None } else { Some(name) }
+}
+
 async fn gemini(key: &str, model: &str, msgs: &[Msg], img: Option<&[u8]>) -> Result<String> {
+    match gemini_once(key, model, msgs, img).await {
+        Err(e) => {
+            let text = e.to_string();
+            match suggested_model(&text) {
+                Some(m) if m != model => gemini_once(key, &m, msgs, img).await,
+                _ => Err(e),
+            }
+        }
+        ok => ok,
+    }
+}
+
+async fn gemini_once(key: &str, model: &str, msgs: &[Msg], img: Option<&[u8]>) -> Result<String> {
     let mut contents = vec![];
     for (i, m) in msgs.iter().enumerate() {
         let last = i + 1 == msgs.len();
@@ -287,12 +325,12 @@ async fn call_custom(cfg: &Config, msgs: &[Msg], img: Option<&[u8]>) -> Result<S
 
 async fn call(name: &str, cfg: &Config, msgs: &[Msg], img: Option<&[u8]>) -> Result<String> {
     match name {
-        "Gemini" => gemini(&cfg.gemini, "gemini-2.5-flash", msgs, img).await,
+        "Gemini" => gemini(&cfg.gemini, pick(&cfg.gemini_model, "gemini-2.5-flash"), msgs, img).await,
         "Groq" => {
             let model = if img.is_some() {
-                "meta-llama/llama-4-scout-17b-16e-instruct"
+                pick(&cfg.groq_vision_model, "meta-llama/llama-4-scout-17b-16e-instruct")
             } else {
-                "llama-3.3-70b-versatile"
+                pick(&cfg.groq_model, "llama-3.3-70b-versatile")
             };
             openai_compat("https://api.groq.com/openai/v1/chat/completions", &cfg.groq, model, msgs, img, Some(0.3)).await
         }
@@ -300,7 +338,7 @@ async fn call(name: &str, cfg: &Config, msgs: &[Msg], img: Option<&[u8]>) -> Res
             openai_compat(
                 "https://openrouter.ai/api/v1/chat/completions",
                 &cfg.openrouter,
-                "openai/gpt-4o-mini",
+                pick(&cfg.openrouter_model, "openai/gpt-4o-mini"),
                 msgs,
                 img,
                 Some(0.3),

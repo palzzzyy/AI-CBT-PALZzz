@@ -43,7 +43,67 @@ class GoogleScan(
     /** (area layar, view yang harus disembunyikan sesaat, gagal, selesai) */
     private val grab: (Rect, List<View>, () -> Unit, (Bitmap) -> Unit) -> Unit
 ) {
+    companion object {
+        /** (label di menu, judul jendela) — urutan = V1..V4. Simpan pilihan di Store "gs_ver". */
+        val VERSIONS = listOf(
+            "V1 GOOGLE" to "Google AI Mode",
+            "V2 CHATGPT" to "ChatGPT",
+            "V3 GEMINI" to "Gemini",
+            "V4 CLAUDE" to "Claude"
+        )
+        fun versionIdx(c: Context): Int =
+            (Store.get(c, "gs_ver").toIntOrNull() ?: 0).coerceIn(0, VERSIONS.size - 1)
+
+        /** Isi kotak chat lalu tekan kirim. Mencoba berulang sampai halaman SPA siap (maks ±20 dtk). */
+        private fun fillScript(text: String): String = """
+(function(text){
+  var tries=0, filled=false, sent=false;
+  function editor(){
+    return document.querySelector('rich-textarea .ql-editor, div.ql-editor[contenteditable="true"], #prompt-textarea, div[contenteditable="true"], textarea');
+  }
+  function getText(el){ return (el.value!==undefined && el.tagName==='TEXTAREA') ? el.value : (el.innerText||''); }
+  function fill(el){
+    el.focus();
+    if(el.tagName==='TEXTAREA'){
+      var set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;
+      set.call(el,text); el.dispatchEvent(new Event('input',{bubbles:true}));
+    } else {
+      document.execCommand('selectAll',false,null);
+      document.execCommand('insertText',false,text);
+      if(!getText(el).trim()){
+        el.textContent=text;
+        el.dispatchEvent(new InputEvent('input',{bubbles:true,data:text,inputType:'insertText'}));
+      }
+    }
+  }
+  function sendBtn(){
+    return document.querySelector('button[data-testid="send-button"], button[aria-label*="Send" i], button[aria-label*="Kirim" i], button[aria-label*="Submit" i], button.send-button');
+  }
+  var t=setInterval(function(){
+    tries++;
+    if(tries>40||sent){clearInterval(t);return;}
+    var el=editor(); if(!el) return;
+    if(!filled){
+      if(getText(el).trim().length===0) fill(el);
+      filled=true; return;
+    }
+    var b=sendBtn();
+    if(b && !b.disabled){ b.click(); sent=true; clearInterval(t); return; }
+    if(tries>12){
+      ['keydown','keypress','keyup'].forEach(function(n){
+        el.dispatchEvent(new KeyboardEvent(n,{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}));
+      });
+    }
+  },500);
+})(""" + org.json.JSONObject.quote(text) + """);
+"""
+    }
+
     private fun dp(v: Int) = Ui.dp(ctx, v)
+
+    private var titleView: TextView? = null
+    private var pendingText: String? = null
+    private var pendingHost: String? = null
 
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
@@ -179,8 +239,16 @@ class GoogleScan(
 
     // ------------------------------------------------------------ Google AI Mode
 
-    private fun aiModeUrl(q: String) =
-        "https://www.google.com/search?udm=50&hl=id&q=" + URLEncoder.encode(q, "UTF-8")
+    /** Alamat halaman + domain yang menandai halaman chat siap diisi (null = tidak perlu isi lewat skrip). */
+    private fun target(ver: Int, q: String): Pair<String, String?> {
+        val e = URLEncoder.encode(q, "UTF-8")
+        return when (ver) {
+            1 -> Pair("https://chatgpt.com/?q=$e", "chatgpt.com")
+            2 -> Pair("https://gemini.google.com/app", "gemini.google.com")
+            3 -> Pair("https://claude.ai/new?q=$e", "claude.ai")
+            else -> Pair("https://www.google.com/search?udm=50&hl=id&q=$e", null)
+        }
+    }
 
     fun openWindow(query: String) {
         if (win == null) buildWindow()
@@ -189,7 +257,12 @@ class GoogleScan(
         if (!w.isAttachedToWindow) {
             try { wm.addView(w, lp) } catch (_: Exception) { return }
         }
-        web?.loadUrl(aiModeUrl(query))
+        val ver = versionIdx(ctx)
+        titleView?.text = VERSIONS[ver].second
+        val (url, host) = target(ver, query)
+        pendingText = if (host != null) query else null
+        pendingHost = host
+        web?.loadUrl(url)
     }
 
     private fun winFocusable(on: Boolean) {
@@ -229,12 +302,15 @@ class GoogleScan(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), 0, dp(10), 0)
         }
-        title.addView(TextView(ctx).apply {
-            text = "Google AI Mode"
+        val tv = TextView(ctx).apply {
+            text = VERSIONS[versionIdx(ctx)].second
             textSize = 17f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT
-        }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+            maxLines = 1
+        }
+        titleView = tv
+        title.addView(tv, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
         title.addView(TextView(ctx).apply {
             text = "✕"
             textSize = 18f
@@ -314,6 +390,7 @@ class GoogleScan(
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
             setSupportZoom(false)
             userAgentString = userAgentString
                 .replace("; wv", "")
@@ -328,6 +405,15 @@ class GoogleScan(
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val s = request.url.scheme ?: ""
                 return !(s == "http" || s == "https") // blokir intent:// dsb, sisanya tetap di dalam jendela
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                val text = pendingText ?: return
+                val host = pendingHost ?: return
+                if (url != null && url.contains(host)) {
+                    pendingText = null
+                    view.evaluateJavascript(fillScript(text), null)
+                }
             }
         }
         // ketuk WebView -> jendela ambil fokus supaya papan ketik bisa muncul
@@ -347,7 +433,8 @@ class GoogleScan(
             webHolder?.removeAllViews()
             it.destroy()
         }
-        web = null; webHolder = null; win = null; winLp = null
+        web = null; webHolder = null; win = null; winLp = null; titleView = null
+        pendingText = null; pendingHost = null
     }
 
     fun closeAll() {

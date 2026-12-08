@@ -80,6 +80,7 @@ class OverlayService : Service() {
     private lateinit var tInject: ToggleSwitch
     private lateinit var tHide: ToggleSwitch
     private lateinit var modeText: TextView
+    private lateinit var gsText: TextView
     private var menuOpen = false
     private var pendingHide = false
 
@@ -262,7 +263,29 @@ class OverlayService : Service() {
         tInject = ToggleSwitch(this) { on -> setWindowMode(if (on) 2 else if (windowMode == 2) 0 else windowMode) }
         panel.addView(row("Auto Jawab (INJECT)", tInject.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(30)) }, 15f))
 
-        panel.addView(row("Scanning Google AI", Ui.text(this, "AKTIFKAN ▸", 13f, NEON, true).apply {
+        val gsSel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun gsArrow(a: String, d: Int) = Ui.text(this, a, 22f, NEON, true).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener {
+                val n = GoogleScan.VERSIONS.size
+                val i = (GoogleScan.versionIdx(this@OverlayService) + d + n) % n
+                Store.put(this@OverlayService, "gs_ver" to i.toString())
+                gsText.text = GoogleScan.VERSIONS[i].first
+            }
+        }
+        gsText = Ui.text(this, GoogleScan.VERSIONS[GoogleScan.versionIdx(this)].first, 12f, Ui.TEXT2, true).apply {
+            gravity = Gravity.CENTER
+            minWidth = dp(96)
+        }
+        gsSel.addView(gsArrow("<", -1)); gsSel.addView(gsText); gsSel.addView(gsArrow(">", 1))
+        panel.addView(row("Versi Scanning", gsSel, 15f))
+
+        panel.addView(row("Scanning AI", Ui.text(this, "AKTIFKAN ▸", 13f, NEON, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(6), dp(10), dp(6))
             isClickable = true
@@ -330,6 +353,7 @@ class OverlayService : Service() {
         pendingHide = false
         tHide.setOn(false, false)
         modeText.text = MODES[modeIdx()]
+        gsText.text = GoogleScan.VERSIONS[GoogleScan.versionIdx(this)].first
         wm.addView(m, menuLp)
         menuOpen = true
     }

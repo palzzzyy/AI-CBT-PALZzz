@@ -34,3 +34,9 @@ Menu ikon bulat > "Scanning Google AI" > AKTIFKAN:
 - Tekan ✓: area difoto, teks dibaca di HP (ML Kit OCR), lalu jendela mengambang "Google AI Mode" terbuka dan langsung menjawab.
 - Tekan ✕ untuk batal. Jendela jawaban bisa digeser lewat judul, diperbesar lewat pojok kanan-bawah, ditutup dengan tombol ✕ merah.
 - Ketuk kolom di jendela Google untuk bertanya lanjutan (login Google juga bisa).
+
+### Versi Scanning AI
+Di menu: baris "Versi Scanning" (panah < >) memilih jendela jawaban, lalu "Scanning AI" > AKTIFKAN:
+- V1 Google AI Mode (jawaban langsung lewat alamat pencarian)
+- V2 ChatGPT, V3 Gemini, V4 Claude (halaman chat dibuka, pertanyaan diisi & dikirim otomatis lewat skrip)
+V2-V4 butuh internet dan mungkin perlu login sekali di jendela itu. Bila situs mengubah tampilannya, pertanyaan tetap terisi dan bisa dikirim manual.

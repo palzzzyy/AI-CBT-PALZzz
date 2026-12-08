@@ -305,6 +305,10 @@ class MainActivity : Activity() {
     private var v5ProvIdx = 0
     private lateinit var v5ProvBtn: TextView
     private lateinit var v5Model: EditText
+    private lateinit var mGemini: EditText
+    private lateinit var mGroq: EditText
+    private lateinit var mGroqV: EditText
+    private lateinit var mOr: EditText
     private lateinit var v5Url: EditText
 
     private fun plainInput(hintText: String, saved: String): EditText = EditText(this).apply {
@@ -344,6 +348,20 @@ class MainActivity : Activity() {
         card.addView(v5Model)
         v5Url = plainInput("Base URL (opsional; wajib untuk Kustom)", Store.get(this, "k5_url"))
         card.addView(v5Url)
+
+        card.addView(Ui.text(
+            this,
+            "Ganti model V1/V2/V4 (opsional). Kosongkan untuk memakai model bawaan. Isi bila muncul error 404 \"model not found\".",
+            11.5f, Ui.TEXT2
+        ).apply { setPadding(0, dp(14), 0, 0) })
+        mGemini = plainInput("Model Gemini V2 (contoh: gemini-2.5-flash)", Store.get(this, "m_gemini"))
+        card.addView(mGemini)
+        mGroq = plainInput("Model teks Groq V1 (contoh: llama-3.3-70b-versatile)", Store.get(this, "m_groq"))
+        card.addView(mGroq)
+        mGroqV = plainInput("Model gambar Groq V1 (harus bisa baca gambar)", Store.get(this, "m_groq_v"))
+        card.addView(mGroqV)
+        mOr = plainInput("Model OpenRouter V4 (contoh: openai/gpt-4o-mini)", Store.get(this, "m_or"))
+        card.addView(mOr)
     }
 
     private fun buildProviderRow(i: Int, p: Prov): View {
@@ -898,6 +916,8 @@ class MainActivity : Activity() {
             "k5_prov" to V5_PROVS[v5ProvIdx].first,
             "k5_model" to v5Model.text.toString(),
             "k5_url" to v5Url.text.toString(),
+            "m_gemini" to mGemini.text.toString(), "m_groq" to mGroq.text.toString(),
+            "m_groq_v" to mGroqV.text.toString(), "m_or" to mOr.text.toString(),
             "phone" to phone.text.toString()
         )
     }

@@ -27,6 +27,10 @@ object Store {
             .put("custom_provider", get(c, "k5_prov"))
             .put("custom_model", get(c, "k5_model"))
             .put("custom_url", get(c, "k5_url"))
+            .put("gemini_model", get(c, "m_gemini"))
+            .put("groq_model", get(c, "m_groq"))
+            .put("groq_vision_model", get(c, "m_groq_v"))
+            .put("openrouter_model", get(c, "m_or"))
             .toString()
     }
 }
