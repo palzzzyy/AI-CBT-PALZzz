@@ -29,6 +29,7 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -58,7 +59,7 @@ class MainActivity : Activity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
-        override fun run() { refreshStatus(); ui.postDelayed(this, 1500) }
+        override fun run() { refreshStatus(); refreshAdb(); ui.postDelayed(this, 1500) }
     }
 
     private fun dp(v: Int) = Ui.dp(this, v)
@@ -80,14 +81,20 @@ class MainActivity : Activity() {
         col.addView(buildStatusCard())
         col.addView(buildApiCard())
         col.addView(buildPhoneCard())
-        if (session.isAdmin) col.addView(buildAdminCard())
+        col.addView(buildAdbCard())
         col.addView(buildControls())
 
-        setContentView(ScrollView(this).apply {
+        val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        root.addView(ScrollView(this).apply {
             setBackgroundColor(Ui.BG)
             isFillViewport = true
             addView(col)
-        })
+        }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        if (session.isAdmin) {
+            root.addView(buildKeyPage(), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            root.addView(buildDrawer(), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        }
+        setContentView(root)
         animateIn(col)
 
         if (Build.VERSION.SDK_INT >= 33) {
@@ -130,6 +137,15 @@ class MainActivity : Activity() {
             elevation = Ui.dpf(this@MainActivity, 4f)
             layoutParams = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { bottomMargin = dp(14) }
         }
+        if (session.isAdmin) {
+            box.addView(Ui.text(this, "☰", 24f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+                background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Color.parseColor("#33000000"), 14, Color.parseColor("#55FFFFFF"), 1), 14)
+                isClickable = true
+                setOnClickListener { openDrawer() }
+                Ui.pressable(this)
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
+        }
         val radius = Ui.dpf(this, 14f)
         val icon = ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher)
@@ -158,7 +174,7 @@ class MainActivity : Activity() {
         textCol.addView(View(this), LinearLayout.LayoutParams(Ui.MATCH, dp(8)))
         val badges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         badges.addView(Ui.pill(this, "v${versionName()}", Ui.TEXT))
-        badges.addView(Ui.pill(this, "4 AI TERPADU", Ui.SECONDARY).apply {
+        badges.addView(Ui.pill(this, "5 AI TERPADU", Ui.SECONDARY).apply {
             setPadding(dp(10), dp(4), dp(10), dp(4))
         }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dp(8) })
         textCol.addView(badges)
@@ -255,10 +271,75 @@ class MainActivity : Activity() {
             Prov("V1", "Groq", "gsk_...", Color.parseColor("#F55036"), "G"),
             Prov("V2", "Gemini", "AQ... / AIza...", Color.parseColor("#4285F4"), "G"),
             Prov("V3", "Cohere", "API Key Cohere", Color.parseColor("#39D3B0"), "C"),
-            Prov("V4", "OpenRouter", "sk-or-...", Color.parseColor("#8B5CF6"), "O")
+            Prov("V4", "OpenRouter", "sk-or-...", Color.parseColor("#8B5CF6"), "O"),
+            Prov("V5", "AI Bebas", "OpenAI / Claude / DeepSeek / Mistral / dll", Color.parseColor("#F59E0B"), "5")
         )
-        provs.forEachIndexed { i, p -> card.addView(buildProviderRow(i, p)) }
+        provs.forEachIndexed { i, p ->
+            card.addView(buildProviderRow(i, p))
+            if (i == 4) buildV5Extras(card)
+        }
         return card
+    }
+
+    // ---- V5: key AI apa saja + pilihan provider / model / base URL (opsional)
+    private val V5_PROVS = listOf(
+        "auto" to "Otomatis (deteksi dari key)",
+        "openai" to "OpenAI (GPT)",
+        "anthropic" to "Anthropic (Claude)",
+        "gemini" to "Google Gemini",
+        "groq" to "Groq",
+        "openrouter" to "OpenRouter",
+        "deepseek" to "DeepSeek",
+        "mistral" to "Mistral",
+        "xai" to "xAI (Grok)",
+        "together" to "Together AI",
+        "cerebras" to "Cerebras",
+        "perplexity" to "Perplexity",
+        "nvidia" to "NVIDIA NIM",
+        "cohere" to "Cohere",
+        "custom" to "Kustom (isi Base URL + Model)"
+    )
+    private var v5ProvIdx = 0
+    private lateinit var v5ProvBtn: TextView
+    private lateinit var v5Model: EditText
+    private lateinit var v5Url: EditText
+
+    private fun plainInput(hintText: String, saved: String): EditText = EditText(this).apply {
+        hint = hintText
+        setHintTextColor(Ui.HINT)
+        setTextColor(Ui.TEXT)
+        textSize = 13.5f
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_URI
+        background = Ui.inputBg(this@MainActivity)
+        setPadding(dp(14), 0, dp(14), 0)
+        setText(saved)
+        layoutParams = LinearLayout.LayoutParams(Ui.MATCH, dp(46)).apply { topMargin = dp(8) }
+    }
+
+    private fun updateV5Btn() {
+        v5ProvBtn.text = "Jenis AI: ${V5_PROVS[v5ProvIdx].second}  ▾"
+    }
+
+    private fun buildV5Extras(card: LinearLayout) {
+        val saved = Store.get(this, "k5_prov")
+        v5ProvIdx = V5_PROVS.indexOfFirst { it.first == saved }.let { if (it < 0) 0 else it }
+        card.addView(Ui.text(
+            this,
+            "V5 bisa diisi key AI apa saja. Ikut digabung dengan V1–V4, dan bisa dipakai sendiri lewat MODE AI > V5 KUSTOM di jendela mengambang.",
+            11.5f, Ui.TEXT2
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        v5ProvBtn = Ui.button(this, "", Ui.round(this, Ui.BG2, 14, Ui.BORDER, 1), Ui.TEXT, heightDp = 46) {
+            AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Jenis AI untuk V5")
+                .setItems(V5_PROVS.map { it.second }.toTypedArray()) { _, which -> v5ProvIdx = which; updateV5Btn() }
+                .show()
+        }
+        card.addView(v5ProvBtn)
+        updateV5Btn()
+        v5Model = plainInput("Model (opsional, contoh: gpt-4o-mini)", Store.get(this, "k5_model"))
+        card.addView(v5Model)
+        v5Url = plainInput("Base URL (opsional; wajib untuk Kustom)", Store.get(this, "k5_url"))
+        card.addView(v5Url)
     }
 
     private fun buildProviderRow(i: Int, p: Prov): View {
@@ -395,6 +476,53 @@ class MainActivity : Activity() {
         toast("Kode disalin")
     }
 
+    // ------------------------------------------------------------ ADB (Auto Jawab)
+
+    private lateinit var adbStatus: TextView
+
+    private fun buildAdbCard(): View {
+        val card = Ui.card(this)
+        card.addView(Ui.text(this, "Auto Jawab (ADB Nirkabel)", 16f, Ui.TEXT, true))
+        card.addView(Ui.text(
+            this,
+            "Fitur INJECT di menu ikon bulat butuh ADB Nirkabel agar bisa mengetuk jawaban dan mengisi esai di aplikasi lain. " +
+                "Pairing cukup sekali (HP harus tersambung WiFi, WiFi tanpa internet juga bisa).",
+            12.5f, Ui.TEXT2
+        ).apply { setPadding(0, dp(4), 0, dp(4)) })
+        adbStatus = Ui.text(this, "ADB: Belum terhubung", 13.5f, Ui.ERR, true).apply { setPadding(0, dp(4), 0, 0) }
+        card.addView(adbStatus)
+        card.addView(Ui.button(this, "1)  Pairing ADB (panel mengambang)", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Color.WHITE) { startPair() })
+        card.addView(Ui.button(this, "2)  Hubungkan ADB", Ui.round(this, Ui.BG2, 16, Ui.SECONDARY, 1), Ui.SECONDARY) { connectAdb() })
+        return card
+    }
+
+    private fun refreshAdb() {
+        if (AdbHelper.connected) { adbStatus.text = "ADB: Terhubung ✅"; adbStatus.setTextColor(Ui.OK) }
+        else { adbStatus.text = "ADB: Belum terhubung"; adbStatus.setTextColor(Ui.ERR) }
+    }
+
+    private fun startPair() {
+        if (!Settings.canDrawOverlays(this)) {
+            toast("Izinkan 'Tampil di atas aplikasi lain', lalu kembali dan tekan lagi")
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        startForegroundService(Intent(this, PairService::class.java))
+        toast("Buka Debugging nirkabel > Pasangkan perangkat dengan kode pairing, lalu isi port dan kode di panel")
+        try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) } catch (_: Exception) {}
+    }
+
+    private fun connectAdb() {
+        toast("Menghubungkan ADB...")
+        Thread {
+            val ok = AdbHelper.connect(this)
+            runOnUiThread {
+                refreshAdb()
+                toast(if (ok) "ADB terhubung" else "Gagal: ${AdbHelper.lastError}")
+            }
+        }.start()
+    }
+
     // ------------------------------------------------------------ akun & admin
 
     private fun goLogin() {
@@ -501,6 +629,104 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { topMargin = dp(8); rightMargin = dp(6) }
         }
 
+    // ---- menu garis 3 (khusus Owner/Admin) -> halaman Buat KEY
+    private lateinit var drawerRoot: FrameLayout
+    private lateinit var drawerPanel: LinearLayout
+    private lateinit var keyPage: LinearLayout
+    private var drawerOpen = false
+
+    private fun buildDrawer(): View {
+        drawerRoot = FrameLayout(this).apply { visibility = View.GONE }
+        drawerRoot.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#99000000"))
+            isClickable = true
+            setOnClickListener { closeDrawer() }
+        }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+
+        drawerPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Ui.BG2)
+            setPadding(dp(16), dp(28), dp(16), dp(16))
+            isClickable = true
+            elevation = Ui.dpf(this@MainActivity, 12f)
+        }
+        drawerPanel.addView(Ui.text(this, "Menu Owner", 18f, Ui.TEXT, true))
+        drawerPanel.addView(Ui.text(this, session.username, 12.5f, Ui.TEXT2).apply { setPadding(0, dp(2), 0, dp(16)) })
+        drawerPanel.addView(
+            Ui.button(this, "🔑  Buat KEY", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Color.WHITE, heightDp = 52) {
+                closeDrawer(); openKeyPage()
+            }
+        )
+        val w = minOf(dp(290), (resources.displayMetrics.widthPixels * 0.8f).toInt())
+        drawerRoot.addView(drawerPanel, FrameLayout.LayoutParams(w, Ui.MATCH))
+        return drawerRoot
+    }
+
+    private fun openDrawer() {
+        if (drawerOpen) return
+        drawerOpen = true
+        drawerRoot.visibility = View.VISIBLE
+        drawerRoot.alpha = 0f
+        drawerPanel.translationX = -dp(300).toFloat()
+        drawerRoot.animate().alpha(1f).setDuration(180).start()
+        drawerPanel.animate().translationX(0f).setDuration(220).start()
+    }
+
+    private fun closeDrawer() {
+        if (!drawerOpen) return
+        drawerOpen = false
+        drawerRoot.animate().alpha(0f).setDuration(160).withEndAction { drawerRoot.visibility = View.GONE }.start()
+        drawerPanel.animate().translationX(-dp(300).toFloat()).setDuration(180).start()
+    }
+
+    private fun buildKeyPage(): View {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Ui.BG)
+            visibility = View.GONE
+            isClickable = true
+        }
+        keyPage = page
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(10))
+        }
+        bar.addView(Ui.text(this, "←  Kembali", 14f, Ui.ACCENT, true).apply {
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = Ui.ripple(this@MainActivity, Ui.round(this@MainActivity, Ui.CARD, 14, Ui.BORDER, 1), 14)
+            isClickable = true
+            setOnClickListener { closeKeyPage() }
+            Ui.pressable(this)
+        })
+        bar.addView(Ui.text(this, "Buat KEY", 18f, Ui.TEXT, true).apply { setPadding(dp(14), 0, 0, 0) })
+        page.addView(bar)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(28))
+        }
+        body.addView(buildAdminCard())
+        page.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+        return page
+    }
+
+    private fun openKeyPage() {
+        keyPage.alpha = 0f
+        keyPage.visibility = View.VISIBLE
+        keyPage.animate().alpha(1f).setDuration(180).start()
+    }
+
+    private fun closeKeyPage() {
+        keyPage.visibility = View.GONE
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        if (::drawerRoot.isInitialized && drawerOpen) { closeDrawer(); return }
+        if (::keyPage.isInitialized && keyPage.visibility == View.VISIBLE) { closeKeyPage(); return }
+        super.onBackPressed()
+    }
+
     private fun buildAdminCard(): View {
         val card = Ui.card(this)
         card.addView(Ui.text(this, "Panel Admin", 16f, Ui.TEXT, true))
@@ -597,6 +823,10 @@ class MainActivity : Activity() {
             this,
             "k1" to fields[0].text.toString(), "k2" to fields[1].text.toString(),
             "k3" to fields[2].text.toString(), "k4" to fields[3].text.toString(),
+            "k5" to fields[4].text.toString(),
+            "k5_prov" to V5_PROVS[v5ProvIdx].first,
+            "k5_model" to v5Model.text.toString(),
+            "k5_url" to v5Url.text.toString(),
             "phone" to phone.text.toString()
         )
     }

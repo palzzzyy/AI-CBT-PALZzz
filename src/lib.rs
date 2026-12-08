@@ -55,7 +55,10 @@ pub extern "system" fn Java_com_wabot_ai_Native_ask<'l>(mut env: JNIEnv<'l>, _o:
 pub extern "system" fn Java_com_wabot_ai_Native_askImage<'l>(mut env: JNIEnv<'l>, _o: JObject<'l>, jpeg: JByteArray<'l>) -> jstring {
     let bytes = env.convert_byte_array(&jpeg).unwrap_or_default();
     let r = catch_unwind(AssertUnwindSafe(|| {
-        let q = "Gambar ini berisi pertanyaan/soal. Baca lalu jawab dengan benar.".to_string();
+        let q = "Perhatikan gambar yang dilampirkan dengan teliti.\n\
+- Jika berisi soal/pertanyaan: baca soalnya lalu jawab dengan benar.\n\
+- Jika berisi objek, hewan, tumbuhan, tempat, ilustrasi atau teks biasa: sebutkan apa itu lalu jelaskan secara singkat dan informatif (nama, ciri-ciri, fakta penting).\n\
+Kamu BISA melihat gambar ini, jadi jangan bilang tidak bisa. Jawab dalam bahasa Indonesia.".to_string();
         RT.block_on(ai::ensemble(&config(), &[Msg { role: "user".into(), text: q }], Some(&bytes)))
     }))
     .unwrap_or_else(|_| "⚠️ Terjadi error internal.".into());
@@ -93,4 +96,12 @@ pub extern "system" fn Java_com_wabot_ai_Native_waStatus<'l>(mut env: JNIEnv<'l>
 #[no_mangle]
 pub extern "system" fn Java_com_wabot_ai_Native_waDebug<'l>(mut env: JNIEnv<'l>, _o: JObject<'l>) -> jstring {
     out(&mut env, wa::debug())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_wabot_ai_Native_askInject<'l>(mut env: JNIEnv<'l>, _o: JObject<'l>, jpeg: JByteArray<'l>) -> jstring {
+    let bytes = env.convert_byte_array(&jpeg).unwrap_or_default();
+    let r = catch_unwind(AssertUnwindSafe(|| RT.block_on(ai::inject(&config(), &bytes))))
+        .unwrap_or_else(|_| "{\"type\":\"error\",\"msg\":\"Terjadi error internal\"}".into());
+    out(&mut env, r)
 }

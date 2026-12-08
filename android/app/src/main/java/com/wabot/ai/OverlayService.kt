@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -13,7 +15,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
-import android.graphics.Typeface
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
@@ -39,6 +41,7 @@ import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -46,19 +49,22 @@ class OverlayService : Service() {
     companion object {
         const val ACTION_SHOW = "com.wabot.ai.SHOW_ICON"
         const val ACTION_STOP = "com.wabot.ai.STOP_OVERLAY"
-        private val MODES = arrayOf("GABUNGAN", "GROQ", "GEMINI", "OPENROUTER")
+        private val MODES = arrayOf("GABUNGAN", "GROQ", "GEMINI", "OPENROUTER", "V5 KUSTOM")
         private val NEON = Color.parseColor("#00B8FF")
     }
 
     private val wm by lazy { getSystemService(Context.WINDOW_SERVICE) as WindowManager }
 
-    // jendela scan (kotak hijau + tombol + jawaban)
+    // jendela scan / inject (kotak hijau + tombol + jawaban)
     private var scanRoot: LinearLayout? = null
     private lateinit var scanLp: WindowManager.LayoutParams
     private lateinit var box: FrameLayout
     private lateinit var answerScroll: ScrollView
     private lateinit var answer: TextView
+    private lateinit var scanBtn: Button
+    private lateinit var injectBtn: Button
     private var scanAttached = false
+    private var windowMode = 0 // 0 = mati, 1 = Scan, 2 = Auto Jawab (INJECT)
 
     // ikon bulat
     private var bubble: FrameLayout? = null
@@ -69,6 +75,7 @@ class OverlayService : Service() {
     private var menu: LinearLayout? = null
     private lateinit var menuLp: WindowManager.LayoutParams
     private lateinit var tScan: ToggleSwitch
+    private lateinit var tInject: ToggleSwitch
     private lateinit var tHide: ToggleSwitch
     private lateinit var modeText: TextView
     private var menuOpen = false
@@ -99,8 +106,8 @@ class OverlayService : Service() {
 
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("overlay", "Jendela mengambang", NotificationManager.IMPORTANCE_LOW))
-        fun act(a: String, code: Int) = PendingIntent.getService(
-            this, code, Intent(this, OverlayService::class.java).setAction(a),
+        fun act(a: String, requestCode: Int) = PendingIntent.getService(
+            this, requestCode, Intent(this, OverlayService::class.java).setAction(a),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val n: Notification = Notification.Builder(this, "overlay")
@@ -215,7 +222,6 @@ class OverlayService : Service() {
             setPadding(dp(18), dp(16), dp(18), dp(20))
         }
 
-        // judul + tombol X
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -255,13 +261,15 @@ class OverlayService : Service() {
                 layoutParams = LinearLayout.LayoutParams(Ui.MATCH, dp(60)).apply { topMargin = dp(12) }
             }
 
-        tScan = ToggleSwitch(this) { on -> setScan(on) }
+        tScan = ToggleSwitch(this) { on -> setWindowMode(if (on) 1 else if (windowMode == 1) 0 else windowMode) }
         panel.addView(row("Scan AI PALZzz", tScan.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(30)) }))
+
+        tInject = ToggleSwitch(this) { on -> setWindowMode(if (on) 2 else if (windowMode == 2) 0 else windowMode) }
+        panel.addView(row("Auto Jawab (INJECT)", tInject.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(30)) }, 15f))
 
         tHide = ToggleSwitch(this) { on -> pendingHide = on }
         panel.addView(row("Hide Icon", tHide.also { it.layoutParams = LinearLayout.LayoutParams(dp(54), dp(30)) }))
 
-        // pilihan AI untuk scan
         val sel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -283,7 +291,6 @@ class OverlayService : Service() {
         sel.addView(arrow("<", -1)); sel.addView(modeText); sel.addView(arrow(">", 1))
         panel.addView(row("MODE AI", sel, 15f))
 
-        // tombol Enter
         panel.addView(Ui.text(this, "EnteR>_", 22f, NEON, true).apply {
             gravity = Gravity.CENTER
             setShadowLayer(14f, 0f, 0f, NEON)
@@ -296,7 +303,7 @@ class OverlayService : Service() {
 
         menu = panel
         val menuW = minOf(dp(320), resources.displayMetrics.widthPixels - dp(32))
-        menuLp = overlayParams(menuW, Ui.WRAP).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(80) }
+        menuLp = overlayParams(menuW, Ui.WRAP).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(60) }
     }
 
     private fun modeIdx(): Int = (Store.get(this, "ov_mode").toIntOrNull() ?: 0).coerceIn(0, MODES.size - 1)
@@ -304,7 +311,8 @@ class OverlayService : Service() {
     private fun openMenu() {
         val m = menu ?: return
         if (menuOpen) return
-        tScan.setOn(scanAttached, false)
+        tScan.setOn(windowMode == 1, false)
+        tInject.setOn(windowMode == 2, false)
         pendingHide = false
         tHide.setOn(false, false)
         modeText.text = MODES[modeIdx()]
@@ -330,15 +338,29 @@ class OverlayService : Service() {
         pendingHide = false
     }
 
-    // ----------------------------------------------------------- jendela scan
+    // ------------------------------------------------- jendela scan / inject
 
-    private fun setScan(on: Boolean) {
+    private fun setWindowMode(m: Int) {
         val r = scanRoot ?: return
-        if (on && !scanAttached) {
+        windowMode = m
+        scanBtn.visibility = if (m == 2) View.GONE else View.VISIBLE
+        injectBtn.visibility = if (m == 2) View.VISIBLE else View.GONE
+        if (m == 0) {
+            if (scanAttached) { try { wm.removeView(r) } catch (_: Exception) {}; scanAttached = false }
+        } else if (!scanAttached) {
             wm.addView(r, scanLp); scanAttached = true
-        } else if (!on && scanAttached) {
-            try { wm.removeView(r) } catch (_: Exception) {}
-            scanAttached = false
+        } else {
+            wm.updateViewLayout(r, scanLp)
+        }
+        if (menuOpen) {
+            tScan.setOn(m == 1, false)
+            tInject.setOn(m == 2, false)
+        }
+        if (m == 2) {
+            showAnswer(
+                if (AdbHelper.connected) "Auto Jawab siap. Sesuaikan kotak hijau dengan lebar soal, lalu tekan INJECT."
+                else "Auto Jawab butuh ADB Nirkabel. Buka aplikasi > Auto Jawab > Pairing ADB, lalu Hubungkan."
+            )
         }
     }
 
@@ -364,9 +386,11 @@ class OverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#CC101418"))
         }
-        val scanBtn = Button(this).apply { text = "Scan"; setOnClickListener { scan() } }
-        val closeBtn = Button(this).apply { text = "Tutup"; setOnClickListener { setScan(false) } }
+        scanBtn = Button(this).apply { text = "Scan"; setOnClickListener { scan() } }
+        injectBtn = Button(this).apply { text = "INJECT"; visibility = View.GONE; setOnClickListener { doInject() } }
+        val closeBtn = Button(this).apply { text = "Tutup"; setOnClickListener { setWindowMode(0) } }
         bar.addView(scanBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(injectBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(closeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(bar)
 
@@ -427,28 +451,30 @@ class OverlayService : Service() {
         scanRoot?.let { if (scanAttached) wm.updateViewLayout(it, scanLp) }
     }
 
-    /** Mode AI untuk scan: GABUNGAN = semua key; selain itu hanya satu penyedia. */
+    private fun showAnswerSafe(t: String) { ui.post { showAnswer(t) } }
+
+    /** Mode AI: GABUNGAN = semua key; selain itu hanya satu penyedia (V5 = AI kustom). */
     private fun <T> withMode(f: () -> T): T {
-        val idx = modeIdx()
-        if (idx == 0) return f()
-        val (slot, name) = when (idx) {
-            1 -> "k1" to "groq"
-            2 -> "k2" to "gemini"
-            else -> "k4" to "openrouter"
+        val only = when (modeIdx()) {
+            1 -> "groq"
+            2 -> "gemini"
+            3 -> "openrouter"
+            4 -> "custom"
+            else -> return f()
         }
-        val j = JSONObject().put("groq", "").put("gemini", "").put("cohere", "").put("openrouter", "")
-            .put(name, Store.get(this, slot))
-        Native.setConfig(j.toString())
+        Native.setConfig(Store.configJson(this, only))
         try { return f() } finally { Native.setConfig(Store.configJson(this)) }
     }
 
-    private fun scan() {
+    // ------------------------------------------------------- ambil gambar
+
+    /** Foto area kotak hijau. Semua elemen kita disembunyikan sebentar supaya tidak ikut terfoto. */
+    private fun capture(onFail: () -> Unit, onDone: (ByteArray, Rect) -> Unit) {
         val r = scanRoot ?: return
         val loc = IntArray(2)
         box.getLocationOnScreen(loc)
         val x = loc[0]; val y = loc[1]; val w = box.width; val h = box.height
 
-        // sembunyikan semua elemen kita supaya tidak ikut terfoto
         r.visibility = View.INVISIBLE
         val bubbleWasVisible = bubble?.visibility == View.VISIBLE
         if (bubbleWasVisible) bubble?.visibility = View.INVISIBLE
@@ -459,27 +485,117 @@ class OverlayService : Service() {
             r.visibility = View.VISIBLE
             if (bubbleWasVisible) bubble?.visibility = View.VISIBLE
             menu?.visibility = View.VISIBLE
-            if (img == null) { showAnswer("Gagal mengambil layar, coba lagi."); return@postDelayed }
-            val jpeg: ByteArray
-            try {
+            if (img == null) { onFail(); return@postDelayed }
+            val result: Pair<ByteArray, Rect> = try {
                 val plane = img.planes[0]
                 val bmp = Bitmap.createBitmap(plane.rowStride / plane.pixelStride, img.height, Bitmap.Config.ARGB_8888)
                 bmp.copyPixelsFromBuffer(plane.buffer)
                 val cx = x.coerceIn(0, img.width - 1); val cy = y.coerceIn(0, img.height - 1)
                 val cw = w.coerceAtMost(img.width - cx).coerceAtLeast(1)
                 val ch = h.coerceAtMost(img.height - cy).coerceAtLeast(1)
-                val crop = Bitmap.createBitmap(bmp, cx, cy, cw, ch)
+                val raw = Bitmap.createBitmap(bmp, cx, cy, cw, ch)
+                // kecilkan bila terlalu besar supaya semua AI penglihat mau menerimanya
+                val maxSide = maxOf(raw.width, raw.height)
+                val crop = if (maxSide > 1280) {
+                    val sc = 1280f / maxSide
+                    Bitmap.createScaledBitmap(raw, (raw.width * sc).toInt().coerceAtLeast(1), (raw.height * sc).toInt().coerceAtLeast(1), true)
+                } else raw
                 val bos = ByteArrayOutputStream()
                 crop.compress(Bitmap.CompressFormat.JPEG, 90, bos)
-                jpeg = bos.toByteArray()
+                Pair(bos.toByteArray(), Rect(cx, cy, cx + cw, cy + ch))
             } finally { img.close() }
+            onDone(result.first, result.second)
+        }, 300)
+    }
 
+    private fun scan() {
+        capture({ showAnswer("Gagal mengambil layar, coba lagi.") }) { jpeg, _ ->
             showAnswer("Memindai dan berpikir...")
             io.execute {
                 val res = try { withMode { Native.askImage(jpeg) } } catch (t: Throwable) { "Error: ${t.message}" }
-                ui.post { showAnswer(res) }
+                showAnswerSafe(res)
             }
-        }, 300)
+        }
+    }
+
+    // ------------------------------------------------- Auto Jawab (INJECT)
+
+    private fun setTouchable(t: Boolean) {
+        fun upd(v: View?, p: WindowManager.LayoutParams, attached: Boolean) {
+            if (v == null || !attached) return
+            p.flags = if (t) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            try { wm.updateViewLayout(v, p) } catch (_: Exception) {}
+        }
+        upd(scanRoot, scanLp, scanAttached)
+        upd(bubble, bubbleLp, bubble != null)
+        upd(menu, menuLp, menuOpen)
+    }
+
+    private fun ensureAdb(): Boolean {
+        if (AdbHelper.test(this)) return true
+        return AdbHelper.connect(this) && AdbHelper.test(this)
+    }
+
+    private fun setClipboard(text: String) {
+        val latch = CountDownLatch(1)
+        ui.post {
+            try {
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("jawaban", text))
+            } finally { latch.countDown() }
+        }
+        latch.await()
+    }
+
+    private fun mapX(rect: Rect, n: Double): Int = rect.left + (n / 1000.0 * rect.width()).toInt()
+    private fun mapY(rect: Rect, n: Double): Int = rect.top + (n / 1000.0 * rect.height()).toInt()
+
+    private fun doInject() {
+        capture({ showAnswer("Gagal mengambil layar, coba lagi.") }) { jpeg, rect ->
+            showAnswer("Menganalisis soal...")
+            io.execute {
+                val raw = try { withMode { Native.askInject(jpeg) } } catch (t: Throwable) {
+                    "{\"type\":\"error\",\"msg\":\"${t.message}\"}"
+                }
+                val j = try { JSONObject(raw) } catch (_: Exception) { null }
+                if (j == null) { showAnswerSafe("Respons tidak dikenali:\n$raw"); return@execute }
+                when (j.optString("type")) {
+                    "pg" -> {
+                        val letter = j.optString("letter")
+                        val x = mapX(rect, j.optDouble("x")); val y = mapY(rect, j.optDouble("y"))
+                        showAnswerSafe("Jawaban: $letter\nMengetuk opsi...")
+                        if (!ensureAdb()) { showAnswerSafe("Jawaban: $letter\n\nADB belum terhubung. Buka aplikasi > Auto Jawab > Pairing ADB / Hubungkan ADB."); return@execute }
+                        runInjected {
+                            AdbHelper.exec(this, "input tap $x $y")
+                        }
+                        showAnswerSafe("Jawaban: $letter ✔ (sudah diketuk)")
+                    }
+                    "essay" -> {
+                        val text = j.optString("text")
+                        showAnswerSafe("Mengisi esai...\n\n$text")
+                        if (!ensureAdb()) { showAnswerSafe("ADB belum terhubung. Buka aplikasi > Auto Jawab > Pairing ADB / Hubungkan ADB.\n\nJawaban:\n$text"); return@execute }
+                        setClipboard(text)
+                        runInjected {
+                            if (j.has("fx") && j.has("fy")) {
+                                AdbHelper.exec(this, "input tap ${mapX(rect, j.optDouble("fx"))} ${mapY(rect, j.optDouble("fy"))}")
+                                Thread.sleep(600)
+                            }
+                            AdbHelper.exec(this, "input keyevent 279") // KEYCODE_PASTE
+                        }
+                        showAnswerSafe("Esai sudah ditempel ✔\n\n$text")
+                    }
+                    else -> showAnswerSafe(j.optString("msg").takeIf { it.isNotEmpty() } ?: "Respons tidak dikenali:\n$raw")
+                }
+            }
+        }
+    }
+
+    /** Jalankan aksi ADB saat semua jendela kita tidak bisa disentuh, supaya ketukan tembus ke aplikasi di bawahnya. */
+    private fun runInjected(block: () -> Unit) {
+        ui.post { setTouchable(false) }
+        Thread.sleep(250)
+        try { block() } finally { ui.post { setTouchable(true) } }
     }
 
     override fun onDestroy() {

@@ -14,11 +14,19 @@ object Store {
         e.apply()
     }
 
-    // V1=Groq, V2=Gemini, V3=Cohere, V4=OpenRouter
-    fun configJson(c: Context): String = JSONObject()
-        .put("groq", get(c, "k1"))
-        .put("gemini", get(c, "k2"))
-        .put("cohere", get(c, "k3"))
-        .put("openrouter", get(c, "k4"))
-        .toString()
+    // V1=Groq, V2=Gemini, V3=Cohere, V4=OpenRouter, V5=AI apa saja (+ provider/model/url opsional)
+    // [only] = hanya aktifkan satu penyedia ("groq","gemini","openrouter","custom"), sisanya dikosongkan.
+    fun configJson(c: Context, only: String? = null): String {
+        fun on(n: String) = only == null || only == n
+        return JSONObject()
+            .put("groq", if (on("groq")) get(c, "k1") else "")
+            .put("gemini", if (on("gemini")) get(c, "k2") else "")
+            .put("cohere", if (only == null) get(c, "k3") else "")
+            .put("openrouter", if (on("openrouter")) get(c, "k4") else "")
+            .put("custom", if (on("custom")) get(c, "k5") else "")
+            .put("custom_provider", get(c, "k5_prov"))
+            .put("custom_model", get(c, "k5_model"))
+            .put("custom_url", get(c, "k5_url"))
+            .toString()
+    }
 }
