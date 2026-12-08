@@ -17,7 +17,11 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -104,6 +108,9 @@ class GoogleScan(
     private var titleView: TextView? = null
     private var pendingText: String? = null
     private var pendingHost: String? = null
+    private var statusView: TextView? = null
+    private var lastUrl: String? = null
+    private var lastConsoleErr = ""
 
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
@@ -245,7 +252,7 @@ class GoogleScan(
         return when (ver) {
             1 -> Pair("https://chatgpt.com/?q=$e", "chatgpt.com")
             2 -> Pair("https://gemini.google.com/app", "gemini.google.com")
-            3 -> Pair("https://claude.ai/new?q=$e", "claude.ai")
+            3 -> Pair("https://claude.ai/new", "claude.ai")
             else -> Pair("https://www.google.com/search?udm=50&hl=id&q=$e", null)
         }
     }
@@ -262,6 +269,9 @@ class GoogleScan(
         val (url, host) = target(ver, query)
         pendingText = if (host != null) query else null
         pendingHost = host
+        lastUrl = url
+        lastConsoleErr = ""
+        showStatus(null)
         web?.loadUrl(url)
     }
 
@@ -407,7 +417,23 @@ class GoogleScan(
                 return !(s == "http" || s == "https") // blokir intent:// dsb, sisanya tetap di dalam jendela
             }
 
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) showStatus("Gagal memuat: ${error.description}")
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
+                if (request.isForMainFrame && resp.statusCode >= 400) showStatus("Situs membalas HTTP ${resp.statusCode}")
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
+                // 3 detik setelah selesai: bila isi halaman kosong, tampilkan penyebab yang terbaca
+                ui.postDelayed({
+                    if (web !== view) return@postDelayed
+                    view.evaluateJavascript("(document.body?document.body.innerText.length:-1)") { r ->
+                        val n = r?.trim()?.toIntOrNull() ?: 0
+                        if (n < 5) showStatus("Halaman kosong" + if (lastConsoleErr.isNotEmpty()) ": $lastConsoleErr" else "")
+                    }
+                }, 3000)
                 val text = pendingText ?: return
                 val host = pendingHost ?: return
                 if (url != null && url.contains(host)) {
@@ -416,14 +442,40 @@ class GoogleScan(
                 }
             }
         }
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) lastConsoleErr = m.message().take(140)
+                return false
+            }
+        }
         // ketuk WebView -> jendela ambil fokus supaya papan ketik bisa muncul
         wv.setOnTouchListener { _, e ->
             if (e.actionMasked == MotionEvent.ACTION_DOWN) winFocusable(true)
             false
         }
         holder.addView(wv, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        val st = TextView(ctx).apply {
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setBackgroundColor(Color.parseColor("#D9000000"))
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener { visibility = View.GONE; lastUrl?.let { web?.loadUrl(it) } }
+        }
+        holder.addView(st, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM))
+        statusView = st
         web = wv
         win = panel
+    }
+
+    /** Bilah kecil di bawah halaman: menjelaskan kenapa halaman kosong. Ketuk untuk memuat ulang. */
+    private fun showStatus(t: String?) {
+        val v = statusView ?: return
+        if (t == null) { v.visibility = View.GONE; return }
+        v.text = t + "\n(ketuk untuk muat ulang)"
+        v.visibility = View.VISIBLE
     }
 
     fun closeWindow() {
@@ -433,7 +485,7 @@ class GoogleScan(
             webHolder?.removeAllViews()
             it.destroy()
         }
-        web = null; webHolder = null; win = null; winLp = null; titleView = null
+        web = null; webHolder = null; win = null; winLp = null; titleView = null; statusView = null
         pendingText = null; pendingHost = null
     }
 

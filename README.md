@@ -40,3 +40,10 @@ Di menu: baris "Versi Scanning" (panah < >) memilih jendela jawaban, lalu "Scann
 - V1 Google AI Mode (jawaban langsung lewat alamat pencarian)
 - V2 ChatGPT, V3 Gemini, V4 Claude (halaman chat dibuka, pertanyaan diisi & dikirim otomatis lewat skrip)
 V2-V4 butuh internet dan mungkin perlu login sekali di jendela itu. Bila situs mengubah tampilannya, pertanyaan tetap terisi dan bisa dikirim manual.
+
+## Dashboard & Kustomisasi Tampilan
+Setelah login, halaman utama menampilkan banner video (LIVE FEED) dan kartu profil dengan jam. Atur di Setting > Kustomisasi Tampilan:
+- Video Banner (.mp4), teks banner, tombol suara 🔊/🔇 langsung di banner (bawaan: senyap).
+- Gambar Dashboard (latar kartu profil).
+- Wallpaper aplikasi: foto atau video .mp4 (tanpa suara). Atur "Kekuatan wallpaper" (5-100%) supaya samar dan tidak menghalangi menu.
+File yang dipilih disalin ke penyimpanan internal app. Video berjalan hanya saat app terbuka.

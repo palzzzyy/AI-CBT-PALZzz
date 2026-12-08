@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private val fields = ArrayList<EditText>()
     private lateinit var phone: EditText
     private lateinit var session: Auth.Session
+    private lateinit var dash: Dashboard
 
     // tampilan status
     private lateinit var dot: View
@@ -74,11 +75,14 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
+        dash = Dashboard(this, session) { settingsPage.visibility = View.VISIBLE }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(20), dp(16), dp(28))
         }
         col.addView(buildHeader())
+        col.addView(dash.banner())
+        col.addView(dash.profile())
         col.addView(buildStatusCard())
         col.addView(buildApiCard())
         col.addView(buildPhoneCard())
@@ -86,8 +90,10 @@ class MainActivity : Activity() {
         col.addView(buildControls())
 
         val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        val wall = dash.wallpaper()
+        if (wall != null) root.addView(wall, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         root.addView(ScrollView(this).apply {
-            setBackgroundColor(Ui.BG)
+            setBackgroundColor(if (wall != null) Color.TRANSPARENT else Ui.BG)
             isFillViewport = true
             addView(col)
         }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
@@ -785,7 +791,12 @@ class MainActivity : Activity() {
             settingsPage.visibility = View.GONE
         })
         body.addView(Ui.text(this, "Setting", 22f, Ui.TEXT, true).apply { setPadding(0, dp(16), 0, 0) })
-        body.addView(Ui.text(this, "Tampilan / tema aplikasi dan menu mengambang", 13f, Ui.TEXT2))
+        body.addView(Ui.text(this, "Tampilan / tema aplikasi dan menu mengambang", 13f, Ui.TEXT2).apply { setPadding(0, 0, 0, dp(12)) })
+        body.addView(dash.settingsCard({ pickMedia(it) }) {
+            save()
+            intent.putExtra("settings", true)
+            recreate()
+        })
         val d = resources.displayMetrics.density
         for (t in Theme.ALL) {
             // tiap tombol menampilkan pratinjau gayanya sendiri
@@ -944,12 +955,36 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
+        if (req in Dashboard.REQ_BANNER..Dashboard.REQ_WALL) {
+            val uri = data?.data
+            if (res == RESULT_OK && uri != null) {
+                dash.handlePicked(req, uri) {
+                    save()
+                    intent.putExtra("settings", true)
+                    recreate()
+                }
+            }
+            return
+        }
         if (req == 100 && res == RESULT_OK && data != null) {
             startForegroundService(
                 Intent(this, OverlayService::class.java).putExtra("code", res).putExtra("data", data)
             )
             moveTaskToBack(true)
         }
+    }
+
+    private fun pickMedia(req: Int) {
+        val i = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            when (req) {
+                Dashboard.REQ_BANNER -> type = "video/*"
+                Dashboard.REQ_DASH -> type = "image/*"
+                else -> { type = "*/*"; putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*")) }
+            }
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent.createChooser(i, "Pilih file"), req)
     }
 
     private fun confirmReset() {
@@ -1058,6 +1093,15 @@ class MainActivity : Activity() {
         super.onResume()
         if (Auth.current(this) == null) { goLogin(); return }
         ui.post(poll)
+        if (::dash.isInitialized) dash.resume()
     }
-    override fun onPause() { ui.removeCallbacks(poll); super.onPause() }
+    override fun onPause() {
+        ui.removeCallbacks(poll)
+        if (::dash.isInitialized) dash.pause()
+        super.onPause()
+    }
+    override fun onDestroy() {
+        if (::dash.isInitialized) dash.destroy()
+        super.onDestroy()
+    }
 }
