@@ -91,6 +91,7 @@ class MainActivity : Activity() {
             override fun logout() = this@MainActivity.logout()
             override fun openKeys() = openKeyPage()
             override fun pickAvatar() = pickMedia(Dashboard.REQ_AVATAR)
+            override fun openAuralyx() { startActivity(Intent(this@MainActivity, AuralyxActivity::class.java)) }
         })
 
         val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
@@ -446,6 +447,9 @@ class MainActivity : Activity() {
     private fun buildFiturControls(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(Ui.button(this, "Jendela Mengambang + Scan", Ui.round(this, Ui.PRIMARY, 16), Ui.ON, heightDp = 56) { startOverlay() })
+        box.addView(Ui.button(this, "🎵 AURALYX Music Player", Ui.round(this, Ui.CARD, 16, Ui.SECONDARY, 1), Ui.SECONDARY) {
+            startActivity(Intent(this, AuralyxActivity::class.java))
+        })
         box.addView(Ui.button(this, "Aktifkan Layanan Auto Klik", Ui.round(this, Ui.CARD, 16, Ui.PRIMARY, 1), Ui.PRIMARY) {
             toast("Cari 'AI PALZzz Auto Klik' lalu aktifkan. Jika terblokir: Info Aplikasi > titik tiga > Izinkan setelan terbatas.")
             try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
@@ -471,14 +475,45 @@ class MainActivity : Activity() {
         card.addView(Ui.text(this, "Auto Jawab (ADB)", 16f, Ui.TEXT, true))
         adbStatus = Ui.text(this, "ADB: Belum terhubung", 13.5f, Ui.ERR, true).apply { setPadding(0, dp(4), 0, 0) }
         card.addView(adbStatus)
+        card.addView(Ui.text(this, "Cara mengisi kode pairing", 13f, Ui.TEXT2).apply { setPadding(0, dp(12), 0, 0) })
+        val pm = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pairOverlay = Ui.button(this, "Layar Mengambang", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT, heightDp = 46) {
+            Store.put(this, "pair_mode" to "overlay"); refreshAdb()
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { topMargin = dp(6); rightMargin = dp(6) } }
+        pairNotif = Ui.button(this, "Notifikasi", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT, heightDp = 46) {
+            Store.put(this, "pair_mode" to "notif"); refreshAdb()
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { topMargin = dp(6); leftMargin = dp(6) } }
+        pm.addView(pairOverlay); pm.addView(pairNotif)
+        card.addView(pm)
+        pairInfo = Ui.text(this, "", 12f, Ui.TEXT2).apply { setPadding(0, dp(6), 0, 0) }
+        card.addView(pairInfo)
         card.addView(Ui.button(this, "Pairing ADB", Ui.gradient(this, Ui.PRIMARY, Ui.SECONDARY, 16), Ui.ON) { startPair() })
         card.addView(Ui.button(this, "Hubungkan ADB", Ui.round(this, Ui.BG2, 16, Ui.SECONDARY, 1), Ui.SECONDARY) { connectAdb() })
+        refreshAdb()
         return card
     }
 
+    private lateinit var pairOverlay: TextView
+    private lateinit var pairNotif: TextView
+    private lateinit var pairInfo: TextView
+
     private fun refreshAdb() {
         if (AdbHelper.connected) { adbStatus.text = "ADB: Terhubung"; adbStatus.setTextColor(Ui.OK) }
-        else { adbStatus.text = "ADB: Belum terhubung"; adbStatus.setTextColor(Ui.ERR) }
+        else if (AdbHelper.isPaired(this)) {
+            adbStatus.text = "ADB: Sudah dipasangkan, belum tersambung (tekan Hubungkan ADB)"
+            adbStatus.setTextColor(Ui.SECONDARY)
+        } else { adbStatus.text = "ADB: Belum dipasangkan"; adbStatus.setTextColor(Ui.ERR) }
+        if (::pairOverlay.isInitialized) {
+            val notif = PairService.mode(this) == "notif"
+            fun style(b: TextView, on: Boolean) {
+                b.background = Ui.ripple(this, if (on) Ui.round(this, Ui.PRIMARY, 16) else Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), 16)
+                b.setTextColor(if (on) Ui.ON else Ui.TEXT)
+            }
+            style(pairOverlay, !notif)
+            style(pairNotif, notif)
+            pairInfo.text = if (notif) "Tarik bar notifikasi, ketuk 'Masukkan kode', ketik 6 digit kode (port terdeteksi otomatis)."
+            else "Panel kecil muncul di atas layar; tahan judulnya untuk menggeser, tombol – untuk memperkecil."
+        }
         if (::capProj.isInitialized) refreshCapture()
     }
 
@@ -541,13 +576,17 @@ class MainActivity : Activity() {
     }
 
     private fun startPair() {
-        if (!Settings.canDrawOverlays(this)) {
+        val notif = PairService.mode(this) == "notif"
+        if (!notif && !Settings.canDrawOverlays(this)) {
             toast("Izinkan 'Tampil di atas aplikasi lain', lalu kembali dan tekan lagi")
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
         startForegroundService(Intent(this, PairService::class.java))
-        toast("Buka Debugging nirkabel > Pasangkan perangkat dengan kode pairing, lalu isi port dan kode di panel")
+        toast(
+            if (notif) "Buka Debugging nirkabel > Pasangkan perangkat dengan kode pairing, lalu ketik kodenya di notifikasi"
+            else "Buka Debugging nirkabel > Pasangkan perangkat dengan kode pairing, lalu isi kodenya di panel"
+        )
         try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) } catch (_: Exception) {}
     }
 

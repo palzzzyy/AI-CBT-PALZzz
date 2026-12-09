@@ -38,6 +38,21 @@ Pertama kali memilih ADB: lakukan **Pairing ADB** sekali (Opsi Developer > Debug
 Syarat: WiFi harus tersambung (Debugging nirkabel mati bila WiFi putus), dan setelah HP restart / Debugging nirkabel dimatikan-dinyalakan, tekan Hubungkan ADB lagi (pairing tidak perlu diulang).
 Catatan: layar aplikasi yang diproteksi (FLAG_SECURE, mis. banking/DRM) tetap tampil hitam di kedua metode.
 
+## AURALYX (pemutar musik)
+Buka dari kartu **AURALYX** di Home atau tombol di halaman Fitur. Musik tetap menyala setelah aplikasi ditutup (foreground service + notifikasi kontrol + tombol headset/layar kunci).
+
+Fitur: Music Player (antrean, acak, ulangi, seek, kecepatan, timer tidur) · Playlist Manager · Lyrics Finder (LRCLIB, lirik berwaktu menyorot baris aktif) · Music Search · Music Recommendation (dari favorit + riwayat) · Podcast Player (RSS, posisi terakhir diingat) · Mood-Based Music · Favorit · Musik lokal di perangkat.
+
+Sumber (gratis, tanpa kunci API): Audius = lagu penuh dari musisi independen; Deezer = katalog besar tetapi HANYA cuplikan 30 detik; iTunes Search + RSS = podcast; LRCLIB = lirik; MediaStore = file musik di HP.
+Catatan: tidak ada sumber yang mengambil lagu komersial penuh dari layanan streaming berlisensi.
+`usesCleartextTraffic=true` ditambahkan karena sebagian feed/episode podcast masih http.
+Beberapa HP (Xiaomi, Oppo, Vivo, Samsung hemat daya) mematikan layanan latar: set baterai aplikasi ke "Tanpa batasan" bila musik berhenti sendiri.
+
+## ADB Nirkabel: pairing & koneksi
+- **Dua cara mengisi pairing** (pilih di halaman Fitur > Auto Jawab (ADB)): *Layar Mengambang* (panel kecil yang bisa digeser dengan menahan judul, diperkecil dengan tombol –) atau *Notifikasi* (seperti Shizuku: ketuk "Masukkan kode" di notifikasi lalu ketik 6 digit; port pairing terdeteksi otomatis lewat mDNS, bila tidak ketik "PORT KODE").
+- **Menyambung tidak lagi bergantung pada mDNS saja**: port terakhir yang berhasil -> mDNS (dengan MulticastLock) -> pindai port loopback. Semua lewat 127.0.0.1.
+- Status "sudah dipasangkan" disimpan. Scan tidak akan meminta pairing lagi kecuali HP belum pernah dipasangkan atau izinnya dicabut di Pengaturan.
+
 ## Scanning Google AI
 Menu ikon bulat > "Scanning Google AI" > AKTIFKAN:
 - Kotak area dengan 4 titik biru muncul di atas aplikasi lain. Geser kotaknya, tarik titik biru untuk mengubah ukuran sesuai soal.

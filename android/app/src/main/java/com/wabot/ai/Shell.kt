@@ -28,6 +28,7 @@ class Shell(
         fun logout()
         fun openKeys()
         fun pickAvatar()
+        fun openAuralyx()
     }
 
     private fun dp(v: Int) = Ui.dp(a, v)
@@ -136,6 +137,20 @@ class Shell(
         two.addView(half(IconDrawable.USER, "Akun", "Akun Saya") { act.page(4) },
             LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = dp(6) })
         col.addView(two, lp(12))
+
+        // AURALYX (pemutar musik)
+        val mus = card().apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL; isClickable = true; setOnClickListener { act.openAuralyx() } }
+        mus.addView(FrameLayout(a).apply {
+            background = Ui.round(a, Ui.PRIMARY, 14)
+            addView(Ui.text(a, "🎵", 22f, Ui.ON, true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(14) }
+        })
+        val mt = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        mt.addView(Ui.text(a, "AURALYX", 16f, Ui.TEXT, true))
+        mt.addView(Ui.text(a, "Putar musik, playlist, lirik, podcast", 12.5f, Ui.TEXT2))
+        mus.addView(mt, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        mus.addView(chevron())
+        col.addView(mus, lp(12))
 
         // status
         val st = card().apply { orientation = LinearLayout.VERTICAL; isClickable = true; setOnClickListener { act.page(2) } }

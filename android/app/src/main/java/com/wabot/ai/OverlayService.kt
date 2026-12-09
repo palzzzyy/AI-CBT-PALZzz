@@ -259,12 +259,15 @@ class OverlayService : Service() {
             stopProjection() // lepaskan transmisi layar supaya perekam layar lain tidak terputus
             Themed.toast(this, "Mode ADB Nirkabel: tanpa transmisi layar. Memeriksa koneksi...")
             io.execute {
-                val ok = (AdbHelper.connected && AdbHelper.test(this)) || AdbHelper.connect(this)
+                val ok = AdbHelper.connect(this)
                 ui.post {
                     if (ok) Themed.toast(this, "ADB terhubung. Scan tidak akan mengganggu rekam layar.")
-                    else {
-                        Themed.toast(this, "ADB belum terhubung. Isi port dan kode pairing di panel.")
+                    else if (adbNeedsPairing()) {
+                        Themed.toast(this, "ADB belum dipasangkan. " + pairHint())
                         openPairPanel()
+                    } else {
+                        // sudah pernah dipasangkan: jangan minta pairing lagi, cukup beri tahu penyebabnya
+                        Themed.toast(this, "ADB sudah dipasangkan tapi belum tersambung: ${AdbHelper.lastError}")
                     }
                 }
             }
@@ -274,8 +277,15 @@ class OverlayService : Service() {
     }
 
     /** Panel pairing mengambang (PairService) + halaman Opsi Developer, langsung dari ikon bulat. */
+    /** Pairing hanya diminta bila HP belum pernah dipasangkan atau izinnya dicabut. */
+    private fun adbNeedsPairing() = !AdbHelper.isPaired(this) || AdbHelper.needsPairing
+
+    private fun pairHint() =
+        if (PairService.mode(this) == "notif") "Ketik kode pairing di notifikasi."
+        else "Isi kode pairing di panel (bisa digeser)."
+
     private fun openPairPanel() {
-        if (!Settings.canDrawOverlays(this)) return
+        if (PairService.mode(this) == "overlay" && !Settings.canDrawOverlays(this)) return
         try {
             startForegroundService(Intent(this, PairService::class.java))
             try {
@@ -709,8 +719,18 @@ class OverlayService : Service() {
         }
         io.execute {
             // sambungkan dulu selagi jendela masih terlihat (bisa makan beberapa detik)
-            val ready = AdbHelper.connected || AdbHelper.connect(this)
-            if (!ready) { ui.post { fail(AdbHelper.lastError.ifBlank { "belum terhubung" }, true) }; return@execute }
+            val ready = AdbHelper.ensure(this)
+            if (!ready) {
+                val needPair = adbNeedsPairing()
+                ui.post {
+                    fail(
+                        if (needPair) "belum dipasangkan. " + pairHint()
+                        else AdbHelper.lastError.ifBlank { "belum tersambung. Pastikan WiFi dan Debugging nirkabel menyala." },
+                        needPair
+                    )
+                }
+                return@execute
+            }
             ui.post {
                 val restore = hideForShot(extraHide)
                 ui.postDelayed({
@@ -799,8 +819,7 @@ class OverlayService : Service() {
     }
 
     private fun ensureAdb(): Boolean {
-        if (AdbHelper.test(this)) return true
-        return AdbHelper.connect(this) && AdbHelper.test(this)
+        return AdbHelper.connect(this)
     }
 
     private fun setClipboard(text: String) {
