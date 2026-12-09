@@ -1090,7 +1090,7 @@ class AuralyxActivity : Activity() {
     private fun speedSheet() {
         val items = ArrayList<Pair<String, () -> Unit>>()
         for (s in floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 2f)) {
-            items.add(opt("Kecepatan ${speedLabel(s)}") { Player.setSpeed(s) })
+            items.add(opt("Kecepatan ${speedLabel(s)}") { Player.changeSpeed(s) })
         }
         showSheet("Kecepatan putar", items)
     }

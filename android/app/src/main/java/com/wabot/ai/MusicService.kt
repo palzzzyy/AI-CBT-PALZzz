@@ -91,7 +91,7 @@ object Player {
     fun next() { svc?.next(false) }
     fun prev() { svc?.prev() }
     fun seek(ms: Int) { svc?.seek(ms) }
-    fun setSpeed(s: Float) { speed = s; svc?.applySpeedNow(); changed() }
+    fun changeSpeed(s: Float) { speed = s; svc?.applySpeedNow(); changed() }
     fun setSleep(min: Int) { svc?.setSleep(min) }
     fun toggleShuffle() { shuffle = !shuffle; changed() }
     fun cycleRepeat() { repeat = (repeat + 1) % 3; changed() }
