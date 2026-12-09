@@ -238,23 +238,66 @@ object AdbHelper {
         return out.toByteArray()
     }
 
+    /** Cuplikan awal data untuk pesan galat (biasanya berisi teks galat dari screencap bila bukan PNG). */
+    private fun preview(b: ByteArray): String {
+        val sb = StringBuilder()
+        for (x in b.take(60)) { val ch = x.toInt() and 0xFF; sb.append(if (ch in 32..126) ch.toChar() else '.') }
+        return sb.toString()
+    }
+
+    private fun pngToBitmap(b: ByteArray): Bitmap {
+        if (!isPng(b)) throw java.io.IOException("bukan PNG (${b.size} byte: ${preview(b)})")
+        return BitmapFactory.decodeByteArray(b, 0, b.size) ?: throw java.io.IOException("PNG tidak bisa dibaca")
+    }
+
+    /** `screencap` tanpa -p: header (w, h, format[, dataspace]) lalu piksel RGBA_8888 mentah. */
+    private fun rawToBitmap(b: ByteArray): Bitmap {
+        if (b.size < 16) throw java.io.IOException("data mentah terlalu kecil (${b.size} byte: ${preview(b)})")
+        val bb = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
+        val w = bb.getInt(0); val h = bb.getInt(4); val f = bb.getInt(8)
+        if (f != 1 || w <= 0 || h <= 0 || w > 10000 || h > 10000) throw java.io.IOException("format mentah $f ($w x $h) tidak didukung")
+        val need = w * h * 4
+        val header = b.size - need
+        if (header != 12 && header != 16) throw java.io.IOException("ukuran data mentah tidak cocok (${b.size} byte)")
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.copyPixelsFromBuffer(ByteBuffer.wrap(b, header, need))
+        return bmp
+    }
+
+    /** screencap ditulis ke folder milik aplikasi, lalu dibaca langsung: tidak ada data besar lewat aliran ADB. */
+    private fun shotViaFile(c: Context): Bitmap {
+        val dir = c.getExternalFilesDir(null) ?: throw java.io.IOException("folder penyimpanan tidak tersedia")
+        val f = java.io.File(dir, "shot.png")
+        f.delete()
+        val out = String(readService(c, "shell:screencap -p '${f.absolutePath}' 2>&1; echo rc=\$?", 12))
+        if (!f.exists() || f.length() < 100) throw java.io.IOException("file tidak terbuat: ${out.trim().take(120)}")
+        val bmp = BitmapFactory.decodeFile(f.absolutePath) ?: throw java.io.IOException("file PNG tidak bisa dibaca")
+        f.delete()
+        return bmp
+    }
+
     /**
      * Foto seluruh layar lewat `screencap` milik adbd. TIDAK memakai MediaProjection, jadi tidak ada
      * ikon/penanda transmisi layar dan perekam layar aplikasi lain tidak ikut terhenti.
-     * Melempar exception bila ADB belum terhubung atau hasilnya bukan gambar yang valid.
+     * Mencoba beberapa cara berurutan; bila semuanya gagal, pesan galat berisi alasan tiap cara.
      */
     fun screenshot(c: Context): Bitmap {
-        try {
-            // "exec:" = aliran mentah tanpa pty; jika adbd tidak mengenalnya hasilnya kosong, lalu pakai "shell:".
-            var bytes = try { readService(c, "exec:screencap -p", 15) } catch (_: java.io.IOException) { ByteArray(0) }
-            if (!isPng(bytes)) bytes = fixCrlf(readService(c, "shell:screencap -p", 15))
-            if (!isPng(bytes)) throw java.io.IOException("Hasil screencap bukan gambar PNG (${bytes.size} byte)")
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                ?: throw java.io.IOException("Gambar screencap tidak bisa dibaca")
+        val errs = ArrayList<String>()
+        fun attempt(name: String, f: () -> Bitmap): Bitmap? = try {
+            f()
         } catch (t: Throwable) {
-            connected = false
-            lastError = t.message ?: t.toString()
-            throw t
+            errs.add("$name: ${t.message ?: t.javaClass.simpleName}")
+            null
         }
+
+        val bmp = attempt("exec") { pngToBitmap(readService(c, "exec:screencap -p", 12)) }
+            ?: attempt("file") { shotViaFile(c) }
+            ?: attempt("shell") { pngToBitmap(fixCrlf(readService(c, "shell:screencap -p", 15))) }
+            ?: attempt("raw") { rawToBitmap(readService(c, "exec:screencap", 12)) }
+        if (bmp != null) { connected = true; return bmp }
+
+        lastError = errs.joinToString(" | ")
+        test(c) // koneksi benar-benar putus atau hanya screencap yang gagal? flag connected disesuaikan
+        throw java.io.IOException(lastError)
     }
 }

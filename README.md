@@ -53,6 +53,22 @@ Beberapa HP (Xiaomi, Oppo, Vivo, Samsung hemat daya) mematikan layanan latar: se
 - **Menyambung tidak lagi bergantung pada mDNS saja**: port terakhir yang berhasil -> mDNS (dengan MulticastLock) -> pindai port loopback. Semua lewat 127.0.0.1.
 - Status "sudah dipasangkan" disimpan. Scan tidak akan meminta pairing lagi kecuali HP belum pernah dipasangkan atau izinnya dicabut di Pengaturan.
 
+## Tangkap layar ADB: cara kerja & diagnosis
+`AdbHelper.screenshot` mencoba berurutan: `exec:screencap -p` (aliran mentah) -> screencap ke folder milik aplikasi lalu dibaca langsung -> `shell:screencap -p` (perbaikan CRLF) -> `screencap` mentah RGBA. Bila semua gagal, pesan di layar dan kartu "Auto Jawab (ADB)" berisi alasan tiap cara (mis. `exec: bukan PNG (… byte: teks galat)`). Flag "terhubung" hanya diturunkan bila tes `echo ok` ikut gagal.
+
+## Izin Aplikasi
+Halaman Fitur > Izin Aplikasi: "Ubah setelan sistem" (WRITE_SETTINGS) dan "Tampil di atas aplikasi lain", dengan status aktif/tidak.
+
+## Game Booster
+Buka dari kartu **GAME BOOSTER** di Home atau tombol di halaman Fitur. Tab: Beranda, Game, Baterai, Setelan.
+- **Game saya + profil per game**: mode (hemat/seimbang/performa), refresh rate yang diminta, Mode Fokus (Jangan Ganggu), kunci kecerahan, jeda sinkronisasi, bersihkan RAM, dan "balik normal" setelah game ditutup. Tombol **MAIN** menerapkan profil lalu membuka game.
+- **Auto-Boost**: mendeteksi game yang dibuka (izin Akses Penggunaan) dan menerapkan/mengembalikan profil otomatis. Keadaan awal disimpan di disk, jadi tetap bisa dikembalikan walau aplikasi mati.
+- **Optimalkan**: `killBackgroundProcesses` untuk aplikasi lain (tanpa root; hasil bisa kecil), selisih RAM ditampilkan dan dicatat di Riwayat. Pembersih cache otomatis untuk cache aplikasi ini.
+- **Mini HUD + Crosshair** di atas game: RAM, suhu, ping, dan FPS. FPS dibaca lewat ADB nirkabel (`dumpsys SurfaceFlinger --latency`), tanpa ADB tampil "—".
+- **Baterai**: persen, daya (W), arus, suhu, kesehatan, estimasi pakai, grafik, dan peringatan suhu.
+- **Pintasan** ke AI mengambang (OverlayService) dan pemutar AURALYX langsung dari Beranda, jadi bisa main sambil bertanya AI dan memutar musik.
+Tidak termasuk: mengubah grafik/FPS di dalam game, widget layar utama, perekam layar, ikon kustom, jendela freeform.
+
 ## Scanning Google AI
 Menu ikon bulat > "Scanning Google AI" > AKTIFKAN:
 - Kotak area dengan 4 titik biru muncul di atas aplikasi lain. Geser kotaknya, tarik titik biru untuk mengubah ukuran sesuai soal.

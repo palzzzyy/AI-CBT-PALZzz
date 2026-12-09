@@ -60,6 +60,10 @@ class OverlayService : Service() {
         private val NEON get() = Ui.SECONDARY
         const val CAP_PROJECTION = "proj"
         const val CAP_ADB = "adb"
+        /** Alasan gagal terakhir saat memotret layar (kosong bila tidak ada), untuk ditampilkan ke pengguna. */
+        @Volatile var lastCapError: String = ""
+        fun capFailText(): String =
+            if (lastCapError.isBlank()) "Gagal mengambil layar, coba lagi." else "Gagal mengambil layar. $lastCapError"
         /** Metode tangkap layar yang dipilih pengguna (Store "cap_mode"). Bawaan: transmisi layar. */
         fun capMode(c: Context): String = if (Store.get(c, "cap_mode") == CAP_ADB) CAP_ADB else CAP_PROJECTION
     }
@@ -687,6 +691,7 @@ class OverlayService : Service() {
      * ADB nirkabel (tanpa transmisi layar) atau MediaProjection. [onFrame]/[onFail] selalu di thread UI.
      */
     private fun grabFrame(extraHide: List<View>, onFail: () -> Unit, onFrame: (Bitmap) -> Unit) {
+        lastCapError = ""
         if (useAdb()) grabViaAdb(extraHide, onFail, onFrame)
         else withProjection(onFail) { grabViaProjection(extraHide, onFail, onFrame) }
     }
@@ -713,7 +718,8 @@ class OverlayService : Service() {
 
     private fun grabViaAdb(extraHide: List<View>, onFail: () -> Unit, onFrame: (Bitmap) -> Unit) {
         fun fail(msg: String, needPair: Boolean) {
-            Themed.toast(this, "ADB: $msg")
+            // pesan ini ditampilkan oleh onFail (lewat capFailText); tidak ada toast terpisah supaya tidak tertimpa
+            lastCapError = "ADB: $msg"
             if (needPair) openPairPanel()
             onFail()
         }
@@ -742,7 +748,7 @@ class OverlayService : Service() {
                             restore()
                             val b = bmp
                             if (b != null) onFrame(b)
-                            else fail(err.ifBlank { "gagal mengambil layar" } + ". Coba lagi.", false)
+                            else fail(err.ifBlank { "gagal mengambil layar" }, false)
                         }
                     }
                 }, 250)
@@ -795,7 +801,7 @@ class OverlayService : Service() {
     }
 
     private fun scan() {
-        capture({ showAnswer("Gagal mengambil layar, coba lagi.") }) { jpeg, _ ->
+        capture({ showAnswer(capFailText()) }) { jpeg, _ ->
             showAnswer("Memindai dan berpikir...")
             io.execute {
                 val res = try { withMode { Native.askImage(jpeg) } } catch (t: Throwable) { "Error: ${t.message}" }
@@ -837,7 +843,7 @@ class OverlayService : Service() {
     private fun mapY(rect: Rect, n: Double): Int = rect.top + (n / 1000.0 * rect.height()).toInt()
 
     private fun doInject() {
-        capture({ showAnswer("Gagal mengambil layar, coba lagi.") }) { jpeg, rect ->
+        capture({ showAnswer(capFailText()) }) { jpeg, rect ->
             showAnswer("Menganalisis soal...")
             io.execute {
                 val raw = try { withMode { Native.askInject(jpeg) } } catch (t: Throwable) {

@@ -92,6 +92,7 @@ class MainActivity : Activity() {
             override fun openKeys() = openKeyPage()
             override fun pickAvatar() = pickMedia(Dashboard.REQ_AVATAR)
             override fun openAuralyx() { startActivity(Intent(this@MainActivity, AuralyxActivity::class.java)) }
+            override fun openBooster() { startActivity(Intent(this@MainActivity, BoosterActivity::class.java)) }
         })
 
         val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
@@ -105,7 +106,7 @@ class MainActivity : Activity() {
         val homeCol = shell.home()
         val apiCol = pageCol().apply { addView(buildApiCard()); addView(saveButton()) }
         val botCol = pageCol().apply { addView(buildStatusCard()); addView(buildPhoneCard()); addView(buildBotControls()) }
-        val fiturCol = pageCol().apply { addView(buildFiturControls()); addView(buildCaptureCard()); addView(buildAdbCard()) }
+        val fiturCol = pageCol().apply { addView(buildFiturControls()); addView(buildCaptureCard()); addView(buildAdbCard()); addView(buildPermCard()) }
         val profCol = shell.profile()
         pageViews = listOf(homeCol, apiCol, botCol, fiturCol, profCol).map { c ->
             ScrollView(this).apply {
@@ -447,6 +448,9 @@ class MainActivity : Activity() {
     private fun buildFiturControls(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(Ui.button(this, "Jendela Mengambang + Scan", Ui.round(this, Ui.PRIMARY, 16), Ui.ON, heightDp = 56) { startOverlay() })
+        box.addView(Ui.button(this, "🎮 GAME BOOSTER", Ui.round(this, Ui.CARD, 16, Ui.PRIMARY, 1), Ui.PRIMARY) {
+            startActivity(Intent(this, BoosterActivity::class.java))
+        })
         box.addView(Ui.button(this, "🎵 AURALYX Music Player", Ui.round(this, Ui.CARD, 16, Ui.SECONDARY, 1), Ui.SECONDARY) {
             startActivity(Intent(this, AuralyxActivity::class.java))
         })
@@ -493,6 +497,45 @@ class MainActivity : Activity() {
         return card
     }
 
+    // ------------------------------------------------------------ izin aplikasi
+
+    private lateinit var permWrite: TextView
+    private lateinit var permOverlay: TextView
+
+    private fun buildPermCard(): View {
+        val card = Ui.card(this)
+        card.addView(Ui.text(this, "Izin Aplikasi", 16f, Ui.TEXT, true))
+        card.addView(Ui.text(this, "Ketuk baris untuk membuka halaman izinnya. Status diperbarui otomatis.", 12.5f, Ui.TEXT2).apply { setPadding(0, dp(4), 0, dp(4)) })
+        permWrite = Ui.button(this, "", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT, heightDp = 50) { requestWriteSettings() }
+        permOverlay = Ui.button(this, "", Ui.round(this, Ui.CARD, 16, Ui.BORDER, 1), Ui.TEXT, heightDp = 50) {
+            if (Settings.canDrawOverlays(this)) toast("Izin 'Tampil di atas aplikasi lain' sudah aktif")
+            else startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        card.addView(permWrite)
+        card.addView(permOverlay)
+        refreshPerms()
+        return card
+    }
+
+    private fun requestWriteSettings() {
+        if (Settings.System.canWrite(this)) { toast("Izin 'Ubah setelan sistem' sudah aktif"); return }
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            toast("Aktifkan 'Izinkan mengubah setelan sistem' untuk aplikasi ini")
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS))
+        }
+    }
+
+    private fun refreshPerms() {
+        fun mark(b: TextView, label: String, on: Boolean) {
+            b.text = (if (on) "✓ " else "✗ ") + label + (if (on) " (aktif)" else " (ketuk untuk mengizinkan)")
+            b.setTextColor(if (on) Ui.OK else Ui.ERR)
+        }
+        mark(permWrite, "Ubah setelan sistem", Settings.System.canWrite(this))
+        mark(permOverlay, "Tampil di atas aplikasi lain", Settings.canDrawOverlays(this))
+    }
+
     private lateinit var pairOverlay: TextView
     private lateinit var pairNotif: TextView
     private lateinit var pairInfo: TextView
@@ -503,6 +546,8 @@ class MainActivity : Activity() {
             adbStatus.text = "ADB: Sudah dipasangkan, belum tersambung (tekan Hubungkan ADB)"
             adbStatus.setTextColor(Ui.SECONDARY)
         } else { adbStatus.text = "ADB: Belum dipasangkan"; adbStatus.setTextColor(Ui.ERR) }
+        if (AdbHelper.lastError.isNotBlank()) adbStatus.text = adbStatus.text.toString() + "\nGalat terakhir: " + AdbHelper.lastError.take(400)
+        if (::permWrite.isInitialized) refreshPerms()
         if (::pairOverlay.isInitialized) {
             val notif = PairService.mode(this) == "notif"
             fun style(b: TextView, on: Boolean) {

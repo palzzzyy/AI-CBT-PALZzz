@@ -29,6 +29,7 @@ class Shell(
         fun openKeys()
         fun pickAvatar()
         fun openAuralyx()
+        fun openBooster()
     }
 
     private fun dp(v: Int) = Ui.dp(a, v)
@@ -137,6 +138,20 @@ class Shell(
         two.addView(half(IconDrawable.USER, "Akun", "Akun Saya") { act.page(4) },
             LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = dp(6) })
         col.addView(two, lp(12))
+
+        // GAME BOOSTER
+        val gb = card().apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL; isClickable = true; setOnClickListener { act.openBooster() } }
+        gb.addView(FrameLayout(a).apply {
+            background = Ui.round(a, Ui.SECONDARY, 14)
+            addView(Ui.text(a, "🎮", 22f, Ui.ON, true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(14) }
+        })
+        val gt = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        gt.addView(Ui.text(a, "GAME BOOSTER", 16f, Ui.TEXT, true))
+        gt.addView(Ui.text(a, "Profil game, RAM, suhu, HUD & crosshair", 12.5f, Ui.TEXT2))
+        gb.addView(gt, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        gb.addView(chevron())
+        col.addView(gb, lp(12))
 
         // AURALYX (pemutar musik)
         val mus = card().apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL; isClickable = true; setOnClickListener { act.openAuralyx() } }

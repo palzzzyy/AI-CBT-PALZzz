@@ -210,7 +210,7 @@ class GoogleScan(
         grab(rect, listOfNotNull<View>(root, win),
             {
                 busy = false
-                Themed.toast(ctx, "Gagal mengambil layar, coba lagi.")
+                Themed.toast(ctx, OverlayService.capFailText())
             },
             { bmp ->
                 closeSelect()
