@@ -16,7 +16,14 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.annotation.SuppressLint
+import android.util.DisplayMetrics
+import android.hardware.input.InputManager
+import android.net.wifi.WifiManager
+import android.provider.Settings
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
@@ -74,7 +81,31 @@ class BoosterService : Service() {
     private val nm by lazy { getSystemService(NotificationManager::class.java) }
 
     private var hud: TextView? = null
+    private var hudLp: WindowManager.LayoutParams? = null
     private var cross: View? = null
+    private var gs: GameSpace? = null
+    private val blocks = ArrayList<View>()          // anti salah sentuh (sudut bawah)
+    private var blockKey = ""
+    private var led: View? = null                    // lampu tepi layar
+    private var ledKey = ""
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val inputListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) {
+            if (activePkg.isEmpty() || !BoosterStore.flag(this@BoosterService, "gsPeriph", true)) return
+            val d = InputDevice.getDevice(id) ?: return
+            val ext = Build.VERSION.SDK_INT < 29 || d.isExternal
+            val src = d.sources
+            val kind = when {
+                (src and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (src and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK -> "Gamepad"
+                (src and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE -> "Mouse"
+                d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC -> "Keyboard"
+                else -> return
+            }
+            if (ext) Themed.toast(this@BoosterService, "🎮 $kind terhubung: ${d.name}")
+        }
+        override fun onInputDeviceRemoved(id: Int) {}
+        override fun onInputDeviceChanged(id: Int) {}
+    }
     private var fgStarted = false
     private var lastEventTs = 0L
     private var fgPkg = ""
@@ -99,6 +130,8 @@ class BoosterService : Service() {
         super.onCreate()
         Theme.load(this)
         running = true
+        gs = GameSpace(this)
+        try { getSystemService(InputManager::class.java).registerInputDeviceListener(inputListener, ui) } catch (_: Throwable) {}
         nm.createNotificationChannel(NotificationChannel(CH, "Game Booster", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_ALERT, "Peringatan suhu", NotificationManager.IMPORTANCE_HIGH))
         // sesi sisa dari proses yang mati: kembalikan bila game itu tidak sedang dibuka
@@ -200,8 +233,9 @@ class BoosterService : Service() {
 
         val g = if (activePkg.isEmpty()) null else BoosterStore.find(this, activePkg)
         if (g != null) {
-            if (g.ping && tick % 2 == 0) pingMs = BoosterEngine.ping()
-            if (BoosterStore.flag(this, "hud", false)) fpsVal = fpsProbe(g.pkg)
+            val panel = gs?.panelOpen == true
+            if ((g.ping || panel) && tick % 2 == 0) pingMs = BoosterEngine.ping()
+            if (BoosterStore.flag(this, "hud", false) || panel) fpsVal = fpsProbe(g.pkg)
         }
         ui.post { updateOverlays() }
 
@@ -259,7 +293,7 @@ class BoosterService : Service() {
             notGameSince = 0L
             if (activePkg != g.pkg) startSession(g)
         } else if (activePkg.isNotEmpty()) {
-            if (pkg == packageName || pkg in IGNORE) { notGameSince = 0L; return }
+            if (pkg == packageName || pkg in IGNORE || pkg in GameSpace.SIDE_APPS) { notGameSince = 0L; return }
             if (notGameSince == 0L) notGameSince = now
             else if (now - notGameSince > LEAVE_DELAY_MS) endSession(false)
         }
@@ -275,7 +309,8 @@ class BoosterService : Service() {
         fpsLayer = null
         refreshNotif()
         io.execute {
-            val notes = BoosterEngine.applyProfile(this, g)
+            val notes = ArrayList(BoosterEngine.applyProfile(this, g))
+            applyGlobal(g, notes)
             var freed = 0L
             if (g.cleanRam) freed = BoosterEngine.cleanRam(this, setOf(g.pkg))
             BoosterStore.addHistory(this, "Game: ${g.name}", freed, 0f)
@@ -287,13 +322,55 @@ class BoosterService : Service() {
         }
     }
 
+    /** Setelan global Game Space Center yang ikut diterapkan setiap sesi (dikembalikan oleh restore()). */
+    private fun applyGlobal(g: GameProfile, notes: MutableList<String>) {
+        val cr = contentResolver
+        if (BoosterStore.flag(this, "gsDnd", false) && !g.dnd && BoosterEngine.hasDnd(this)) {
+            BoosterEngine.setDndFilter(this, android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            notes.add("Jangan Ganggu aktif")
+        }
+        if (BoosterEngine.canWriteSettings(this)) {
+            try {
+                if (BoosterStore.flag(this, "gsLockBright", false))
+                    Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                if (BoosterStore.flag(this, "gsSaver60", false) && g.hz <= 60) {
+                    Settings.System.putFloat(cr, "min_refresh_rate", 60f)
+                    Settings.System.putFloat(cr, "peak_refresh_rate", 60f)
+                    notes.add("Hemat layar 60 Hz")
+                }
+            } catch (_: Throwable) {}
+        }
+        if (BoosterStore.flag(this, "gsWifiLock", false)) {
+            try {
+                val wm2 = applicationContext.getSystemService(WifiManager::class.java)
+                @Suppress("DEPRECATION")
+                val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                releaseWifi()
+                wifiLock = wm2.createWifiLock(mode, "GameSpace").apply { setReferenceCounted(false); acquire() }
+                notes.add("Wi-Fi latensi rendah")
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun releaseWifi() {
+        try { wifiLock?.let { if (it.isHeld) it.release() } } catch (_: Throwable) {}
+        wifiLock = null
+    }
+
     private fun endSession(force: Boolean) {
         val g = if (activePkg.isEmpty()) null else BoosterStore.find(this, activePkg)
         val had = activePkg.isNotEmpty() || BoosterEngine.sessionActive(this).isNotEmpty()
         if (!had) return
-        val minutes = if (sessionStart > 0) ((System.currentTimeMillis() - sessionStart) / 60_000L).toInt() else 0
+        val minutes = if (sessionStart > 0) ((System.currentTimeMillis() - sessionStart + 30_000L) / 60_000L).toInt() else 0
+        if (g != null) BoosterStore.addPlay(this, g.pkg, g.name, minutes)
+        releaseWifi()
+        if (BoosterStore.flag(this, "gsBannerOff", false)) {
+            BoosterStore.putFlag(this, "gsBannerOff", false)
+            if (AdbHelper.connected) io.execute { try { AdbHelper.exec(this, "settings put global heads_up_notifications_enabled 1") } catch (_: Throwable) {} }
+        }
         activePkg = ""
         notGameSince = 0L
+        gs?.hiddenFor = ""
         hideOverlays()
         refreshNotif()
         io.execute {
@@ -314,7 +391,10 @@ class BoosterService : Service() {
         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT
-    ).apply { this.gravity = gravity; this.x = x; this.y = y }
+    ).apply {
+        this.gravity = gravity; this.x = x; this.y = y
+        alpha = 0.8f // Android 12+: overlay tembus-sentuh harus <= 0.8 agar sentuhan tetap sampai ke game
+    }
 
     private fun updateOverlays() {
         val g = if (activePkg.isEmpty()) null else BoosterStore.find(this, activePkg)
@@ -324,21 +404,36 @@ class BoosterService : Service() {
             val m = BoosterEngine.mem(this)
             val b = BoosterEngine.battery(this)
             val parts = ArrayList<String>()
+            parts.add(fpsVal?.let { "$it FPS" } ?: "-- FPS")
+            if (g.ping) parts.add(pingMs?.let { "${it}ms" } ?: "--ms")
+            parts.add("%.1f°C".format(java.util.Locale.US, b.tempC))
             parts.add("RAM ${m.usedPct}%")
-            parts.add("%.0f°C".format(b.tempC))
-            if (g.ping) parts.add(pingMs?.let { "$it ms" } ?: "— ms")
-            parts.add(fpsVal?.let { "$it FPS" } ?: "FPS —")
             val v = hud ?: TextView(this).apply {
-                textSize = 11f
-                typeface = Typeface.MONOSPACE
-                setTextColor(Ui.TEXT)
-                setPadding(Ui.dp(this@BoosterService, 8), Ui.dp(this@BoosterService, 4), Ui.dp(this@BoosterService, 8), Ui.dp(this@BoosterService, 4))
-                background = Ui.round(this@BoosterService, Ui.tint(Ui.BG, 0xCC), 10, Ui.PRIMARY, 1)
-                try {
-                    wm.addView(this, overlayLp(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START, Ui.dp(this@BoosterService, 8), Ui.dp(this@BoosterService, 36)))
-                } catch (_: Throwable) {}
+                textSize = 12f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                setTextColor(0xFFF2F3F8.toInt())
+                setPadding(Ui.dp(this@BoosterService, 10), Ui.dp(this@BoosterService, 5), Ui.dp(this@BoosterService, 10), Ui.dp(this@BoosterService, 5))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = Ui.dpf(this@BoosterService, 8f)
+                    setColor(0xE60E1020.toInt())
+                    setStroke(Ui.dp(this@BoosterService, 2), 0xFF8B7CFF.toInt())
+                }
+                // HUD bisa digeser: jendelanya bisa disentuh (hanya seukuran HUD), posisinya disimpan
+                val lp = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = BoosterStore.num(this@BoosterService, "hudX", Ui.dp(this@BoosterService, 8))
+                    y = BoosterStore.num(this@BoosterService, "hudY", Ui.dp(this@BoosterService, 36))
+                }
+                makeDraggable(this, lp)
+                try { wm.addView(this, lp); hudLp = lp } catch (_: Throwable) {}
             }.also { hud = it }
-            v.text = parts.joinToString("  ")
+            v.text = parts.joinToString(" • ")
+            clampHud()
         } else removeHud()
 
         if (BoosterStore.flag(this, "cross", false)) {
@@ -349,16 +444,132 @@ class BoosterService : Service() {
                 try { wm.addView(cv, overlayLp(size, size, Gravity.CENTER, 0, 0)); cross = cv } catch (_: Throwable) {}
             }
         } else removeCross()
+
+        // anti salah sentuh: blok sentuhan di sudut bawah layar
+        if (BoosterStore.flag(this, "gsMistouch", false)) {
+            val key = "m" + BoosterStore.num(this, "gsMistouchRange", 1) + resources.configuration.orientation
+            if (key != blockKey) { removeBlocks(); addBlocks(); blockKey = key }
+        } else removeBlocks()
+
+        // lampu tepi layar
+        if (BoosterStore.flag(this, "gsLed", false)) {
+            val key = "${BoosterStore.num(this, "gsLedFx", 0)}-${BoosterStore.num(this, "gsLedColor", 0)}"
+            if (key != ledKey || led == null) {
+                removeLed()
+                val v = EdgeLightView(this, BoosterStore.num(this, "gsLedFx", 0), BoosterStore.num(this, "gsLedColor", 0))
+                try {
+                    wm.addView(v, overlayLp(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, Gravity.TOP or Gravity.START, 0, 0))
+                    led = v; ledKey = key
+                } catch (_: Throwable) {}
+            }
+        } else removeLed()
+
+        // bola Game Space (ketuk = panel ala game space)
+        if (BoosterStore.flag(this, "ball", true)) {
+            gs?.show(g)
+            gs?.update(fpsVal, if (g.ping || gs?.panelOpen == true) pingMs else null)
+        } else gs?.hide()
     }
 
-    private fun removeHud() { hud?.let { try { wm.removeView(it) } catch (_: Throwable) {} }; hud = null }
+    private fun removeHud() { hud?.let { try { wm.removeView(it) } catch (_: Throwable) {} }; hud = null; hudLp = null }
+
+    private fun screen(): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val b = wm.currentWindowMetrics.bounds
+            return Pair(b.width(), b.height())
+        }
+        val dm = DisplayMetrics()
+        @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
+        return Pair(dm.widthPixels, dm.heightPixels)
+    }
+
+    /** Jaga HUD tetap di dalam layar (misalnya setelah HP diputar). */
+    private fun clampHud(save: Boolean = false) {
+        val v = hud ?: return
+        val lp = hudLp ?: return
+        val (sw, sh) = screen()
+        val nx = lp.x.coerceIn(0, (sw - v.width).coerceAtLeast(0))
+        val ny = lp.y.coerceIn(0, (sh - v.height).coerceAtLeast(0))
+        if (nx != lp.x || ny != lp.y) {
+            lp.x = nx; lp.y = ny
+            try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
+        }
+        if (save) {
+            BoosterStore.putNum(this, "hudX", lp.x)
+            BoosterStore.putNum(this, "hudY", lp.y)
+        }
+    }
+
+    /** Geser HUD ke mana saja dengan jari. Ketuk dua kali = kembali ke pojok kiri atas. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun makeDraggable(v: View, lp: WindowManager.LayoutParams) {
+        var rx = 0f; var ry = 0f; var sx = 0; var sy = 0; var lastTap = 0L; var moved = false
+        v.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    rx = e.rawX; ry = e.rawY; sx = lp.x; sy = lp.y; moved = false
+                    view.alpha = 0.75f
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - rx; val dy = e.rawY - ry
+                    if (!moved && (kotlin.math.abs(dx) > Ui.dp(this, 4) || kotlin.math.abs(dy) > Ui.dp(this, 4))) moved = true
+                    if (moved) {
+                        lp.x = sx + dx.toInt(); lp.y = sy + dy.toInt()
+                        try { wm.updateViewLayout(view, lp) } catch (_: Throwable) {}
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.alpha = 1f
+                    if (!moved && e.actionMasked == MotionEvent.ACTION_UP) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTap < 350) {
+                            lp.x = Ui.dp(this, 8); lp.y = Ui.dp(this, 36)
+                            try { wm.updateViewLayout(view, lp) } catch (_: Throwable) {}
+                        }
+                        lastTap = now
+                    }
+                    clampHud(save = true)
+                }
+            }
+            true
+        }
+    }
     private fun removeCross() { cross?.let { try { wm.removeView(it) } catch (_: Throwable) {} }; cross = null }
-    private fun hideOverlays() { removeHud(); removeCross() }
+    private fun hideOverlays() { removeHud(); removeCross(); removeBlocks(); removeLed(); gs?.hide() }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun addBlocks() {
+        val s = Ui.dp(this, intArrayOf(36, 56, 84)[BoosterStore.num(this, "gsMistouchRange", 1).coerceIn(0, 2)])
+        val thin = (s * 0.45f).toInt(); val long = (s * 1.8f).toInt()
+        for (side in intArrayOf(Gravity.START, Gravity.END)) {
+            for ((w, h) in listOf(thin to long, long to thin)) {
+                val v = View(this).apply { setOnTouchListener { _, _ -> true } }
+                val lp = WindowManager.LayoutParams(
+                    w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT
+                ).apply { gravity = Gravity.BOTTOM or side }
+                try { wm.addView(v, lp); blocks.add(v) } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private fun removeBlocks() {
+        for (v in blocks) try { wm.removeView(v) } catch (_: Throwable) {}
+        blocks.clear(); blockKey = ""
+    }
+
+    private fun removeLed() { led?.let { try { wm.removeView(it) } catch (_: Throwable) {} }; led = null; ledKey = "" }
 
     override fun onDestroy() {
         running = false
         ui.removeCallbacksAndMessages(null)
         hideOverlays()
+        gs?.destroy()
+        gs = null
+        releaseWifi()
+        try { getSystemService(InputManager::class.java).unregisterInputDeviceListener(inputListener) } catch (_: Throwable) {}
         io.shutdownNow()
         super.onDestroy()
     }

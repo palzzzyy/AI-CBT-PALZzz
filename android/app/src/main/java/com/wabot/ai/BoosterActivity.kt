@@ -856,7 +856,7 @@ class BoosterActivity : Activity() {
 
         section("OVERLAY GAME")
         val oc = Ui.card(this)
-        oc.addView(toggleRow("Mini HUD", "RAM, suhu, ping, dan FPS di pojok layar saat main", BoosterStore.flag(this, "hud", false)) { v, sw ->
+        oc.addView(toggleRow("Mini HUD", "RAM, suhu, ping, dan FPS saat main. Geser HUD ke mana saja, ketuk 2x = kembali ke pojok", BoosterStore.flag(this, "hud", false)) { v, sw ->
             if (v && !BoosterEngine.canOverlay(this)) {
                 sw.setOn(false, false)
                 toast("Izinkan 'Tampil di atas aplikasi lain' dulu")
@@ -869,6 +869,13 @@ class BoosterActivity : Activity() {
                 toast("Izinkan 'Tampil di atas aplikasi lain' dulu")
                 startSettingsPkg(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
             } else BoosterStore.putFlag(this, "cross", v)
+        })
+        oc.addView(toggleRow("Bola Game Space", "Bola mengambang saat main game. Ketuk = panel Game Space, tahan = sembunyikan sampai game berikutnya", BoosterStore.flag(this, "ball", true)) { v, sw ->
+            if (v && !BoosterEngine.canOverlay(this)) {
+                sw.setOn(false, false)
+                toast("Izinkan 'Tampil di atas aplikasi lain' dulu")
+                startSettingsPkg(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+            } else BoosterStore.putFlag(this, "ball", v)
         })
         oc.addView(txt("Bentuk crosshair", 13f, Ui.TEXT2), lp(10))
         oc.addView(segment(listOf("Silang", "Lingkaran", "Panah", "Titik"), BoosterStore.num(this, "crossShape", 0)) {

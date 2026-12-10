@@ -69,7 +69,7 @@ class OverlayService : Service() {
     }
 
     /** ScrollView yang tingginya dibatasi, supaya menu panjang tetap muat di layar kecil. */
-    private class MaxHeightScroll(c: Context, private val maxH: Int) : ScrollView(c) {
+    private class MaxHeightScroll(c: Context, var maxH: Int) : ScrollView(c) {
         override fun onMeasure(w: Int, h: Int) {
             super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
         }
@@ -95,6 +95,8 @@ class OverlayService : Service() {
 
     // menu
     private var menu: View? = null
+    private var menuHeader: View? = null
+    private var menuScroll: MaxHeightScroll? = null
     private lateinit var menuLp: WindowManager.LayoutParams
     private lateinit var tScan: ToggleSwitch
     private lateinit var tInject: ToggleSwitch
@@ -504,14 +506,76 @@ class OverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(Ui.MATCH, dp(58)).apply { topMargin = dp(18) }
         })
 
-        val maxH = resources.displayMetrics.heightPixels - dp(60) - dp(24)
-        menu = MaxHeightScroll(this, maxH).apply {
-            isVerticalScrollBarEnabled = false
+        // Judul (nama, ✕, { AI RUST }, garis) tetap di atas; isi menu di bawahnya bisa di-scroll.
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        repeat(3) {
+            val v = panel.getChildAt(0)
+            panel.removeViewAt(0)
+            header.addView(v)
+        }
+        val frame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = panel.background
+            setPadding(dp(18), dp(16), dp(14), dp(10))
+        }
+        panel.background = null
+        panel.setPadding(0, 0, dp(6), dp(12))
+        val scroll = MaxHeightScroll(this, resources.displayMetrics.heightPixels).apply {
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+            if (Build.VERSION.SDK_INT >= 29) {
+                verticalScrollbarThumbDrawable = Ui.round(this@OverlayService, NEON, 3)
+                verticalScrollbarTrackDrawable = Ui.round(this@OverlayService, Ui.tint(NEON, 0x22), 3)
+            }
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(28))
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             addView(panel)
         }
-        val menuW = minOf(dp(320), resources.displayMetrics.widthPixels - dp(32))
-        menuLp = overlayParams(menuW, Ui.WRAP).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(60) }
+        frame.addView(header, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { rightMargin = dp(4) })
+        frame.addView(scroll, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
+        menuHeader = header
+        menuScroll = scroll
+        menu = frame
+        menuLp = overlayParams(dp(320), Ui.WRAP).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(60) }
         Themed.blur(this, menuLp)
+        fitMenu()
+    }
+
+    /** Ukuran layar sesuai orientasi saat ini (potret / lanskap). */
+    private fun currentScreen(): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val b = wm.currentWindowMetrics.bounds
+            return Pair(b.width(), b.height())
+        }
+        val dm = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
+        return Pair(dm.widthPixels, dm.heightPixels)
+    }
+
+    /** Sesuaikan lebar, posisi, dan tinggi area scroll menu dengan layar sekarang, supaya menu tidak terpotong. */
+    private fun fitMenu() {
+        val header = menuHeader ?: return
+        val scroll = menuScroll ?: return
+        val (w, h) = currentScreen()
+        val landscape = w > h
+        menuLp.width = minOf(dp(if (landscape) 360 else 320), w - dp(32))
+        menuLp.y = if (landscape) dp(10) else dp(60)
+        header.measure(
+            MeasureSpec.makeMeasureSpec((menuLp.width - dp(36)).coerceAtLeast(1), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        )
+        val bottomGap = if (landscape) dp(10) else dp(24)
+        scroll.maxH = (h - menuLp.y - bottomGap - header.measuredHeight - dp(26)).coerceAtLeast(dp(120))
+        scroll.requestLayout()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val m = menu ?: return
+        fitMenu()
+        if (menuOpen) try { wm.updateViewLayout(m, menuLp) } catch (_: Exception) {}
     }
 
     private fun modeIdx(): Int = (Store.get(this, "ov_mode").toIntOrNull() ?: 0).coerceIn(0, MODES.size - 1)
@@ -526,6 +590,7 @@ class OverlayService : Service() {
         modeText.text = MODES[modeIdx()]
         capText.text = capLabel()
         gsText.text = GoogleScan.VERSIONS[GoogleScan.versionIdx(this)].first
+        fitMenu()
         wm.addView(m, menuLp)
         menuOpen = true
     }

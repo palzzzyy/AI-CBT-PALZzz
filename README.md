@@ -86,3 +86,36 @@ V2-V4 butuh internet dan mungkin perlu login sekali di jendela itu. Bila situs m
 Halaman utama: bar atas (menu, judul, setting), kartu profil, kartu utama 16:9 (video/gambar kustom), Model AI, Jendela Mengambang, Akun Saya, Status Bot, Mulai Bot. Menu bawah: Home, API, Bot, Fitur, Profil.
 Setting > Tampilan: warna tombol (pilihan atau kode #RRGGBB), foto profil, kartu utama, wallpaper foto/video (juga tampil di layar login), kekuatan wallpaper, kepekatan kartu & menu.
 File yang dipilih disalin ke penyimpanan internal app. Video hanya berjalan saat app terbuka.
+
+## Game Space (bola mengambang Game Booster)
+Saat sesi Game Booster aktif (game terdeteksi atau ditekan MAIN), bola mengambang muncul di atas game.
+- Geser = pindah (menempel ke tepi), diam 3 detik = memudar, tahan = sembunyikan sampai game berikutnya.
+- Ketuk = panel Game Space: FPS, CPU, RAM, suhu, ping, jam, baterai, status ADB; mode SAVER / BALANCE / BOOST;
+  alat Speed up, No alerts, Lock bright, FPS HUD, Crosshair, Screenshot, Record, Musik;
+  pintasan WhatsApp / Telegram / Discord (tidak mengakhiri sesi game), tombol Balik normal, dan tombol APP.
+- Bisa dimatikan di Setelan Booster → Overlay Game → "Bola Game Space".
+- FPS & Record butuh ADB nirkabel tersambung; Screenshot memakai layanan Aksesibilitas atau ADB.
+
+## Menu ikon bulat bisa di-scroll & HUD bisa digeser
+- Menu ikon bulat (di atas aplikasi lain): judul dan tombol ✕ tetap di atas, isi menu bisa di-scroll. Tinggi menu menyesuaikan layar potret/lanskap.
+- Mini HUD FPS Game Booster: geser ke mana saja, posisinya disimpan; ketuk 2x untuk kembali ke pojok kiri atas.
+
+## Game Space (layar baru, lanskap)
+Dibuka dari tombol 🎮 GAME SPACE / menu Game Booster, dan dari tombol APP di panel bola.
+- Animasi pembuka: video `android/app/src/main/res/raw/game_space_intro.mp4` bila ada, kalau tidak pakai animasi bawaan. Bisa dimatikan di Game Space Center → Umum.
+- Layar otomatis lanskap layar penuh. Lobi: daftar game (kiri), judul + MULAI (kanan), tab Lobi Game / Karierku, tombol cepat Musik/DND/HUD/Bola.
+- Tombol heksagon / tahan nama game = Control Panel per game: Atmosfer (sampul per game), Atur operasi (anti salah sentuh),
+  Mode Game (Hemat/Seimbang/Rise + statistik), GPU (Android Game Mode: skala resolusi & target FPS lewat ADB, Android 13+), Layar (refresh rate), Pulihkan default.
+- Game Space Center (ikon gir): Pencapaian, Jaringan (kunci Wi-Fi latensi rendah, tes ping), Layar, Anti gangguan,
+  Anti salah sentuh, Periferal, Atmosfer kompetitif (lampu tepi layar), Wallpaper (11 pola + galeri, AMOLED, partikel, vignette, wallpaper mengambang), Umum.
+- Fitur yang butuh root (LED fisik, frekuensi CPU/GPU, renderer, heads-up sistem) ditandai "Butuh root" dan tidak dijalankan.
+
+## Panel bola Game Space (gaya emas)
+Ketuk bola saat main: panel samping bertema emas.
+- Rel kiri: game lain (ketuk untuk pindah game), tab Home / Perform / Display.
+- Kepala: ikon & nama game, lama main • baterai • suhu, tombol ⇄ (pindah panel kiri/kanan) dan ˅ (tutup).
+- Pintasan: Layar utama, Catatan (bisa mengetik), Speed up, Panel (buka Game Space).
+- Home: gauge Frame rate & Internet ping, baterai, jam, CPU/GPU/RAM, musik AURALYX, slider Kecerahan & Volume, Akses cepat (Screenshot, Record, Jangan Ganggu, Tanpa banner).
+- Perform: mode Hemat / Seimbang / Rise, statistik, Speed up, Balik normal.
+- Display: FPS HUD, Crosshair, Lampu atmosfer, Anti salah sentuh, Kunci kecerahan, Refresh rate.
+- "Tanpa banner" memakai ADB (heads_up_notifications_enabled) dan dikembalikan otomatis saat game ditutup.

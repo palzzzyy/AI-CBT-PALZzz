@@ -92,7 +92,7 @@ class MainActivity : Activity() {
             override fun openKeys() = openKeyPage()
             override fun pickAvatar() = pickMedia(Dashboard.REQ_AVATAR)
             override fun openAuralyx() { startActivity(Intent(this@MainActivity, AuralyxActivity::class.java)) }
-            override fun openBooster() { startActivity(Intent(this@MainActivity, BoosterActivity::class.java)) }
+            override fun openBooster() { startActivity(Intent(this@MainActivity, GameSpaceActivity::class.java)) }
         })
 
         val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
@@ -448,8 +448,8 @@ class MainActivity : Activity() {
     private fun buildFiturControls(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(Ui.button(this, "Jendela Mengambang + Scan", Ui.round(this, Ui.PRIMARY, 16), Ui.ON, heightDp = 56) { startOverlay() })
-        box.addView(Ui.button(this, "🎮 GAME BOOSTER", Ui.round(this, Ui.CARD, 16, Ui.PRIMARY, 1), Ui.PRIMARY) {
-            startActivity(Intent(this, BoosterActivity::class.java))
+        box.addView(Ui.button(this, "🎮 GAME SPACE", Ui.round(this, Ui.CARD, 16, Ui.PRIMARY, 1), Ui.PRIMARY) {
+            startActivity(Intent(this, GameSpaceActivity::class.java))
         })
         box.addView(Ui.button(this, "🎵 AURALYX Music Player", Ui.round(this, Ui.CARD, 16, Ui.SECONDARY, 1), Ui.SECONDARY) {
             startActivity(Intent(this, AuralyxActivity::class.java))

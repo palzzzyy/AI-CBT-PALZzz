@@ -83,6 +83,32 @@ object BoosterStore {
         saveGames(c, l)
     }
 
+    // ---- catatan waktu bermain (Pencapaian Game)
+    class Play(val ts: Long, val pkg: String, val name: String, val min: Int)
+
+    fun plays(c: Context): List<Play> {
+        val raw = p(c).getString("plays", null) ?: return emptyList()
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).map {
+                val o = a.getJSONObject(it)
+                Play(o.optLong("t"), o.optString("p"), o.optString("n"), o.optInt("m"))
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    @Synchronized
+    fun addPlay(c: Context, pkg: String, name: String, min: Int) {
+        if (min <= 0) return
+        val a = JSONArray()
+        a.put(JSONObject().put("t", System.currentTimeMillis()).put("p", pkg).put("n", name).put("m", min))
+        for (x in plays(c).take(299)) a.put(JSONObject().put("t", x.ts).put("p", x.pkg).put("n", x.name).put("m", x.min))
+        p(c).edit().putString("plays", a.toString()).apply()
+    }
+
+    fun str(c: Context, k: String): String = p(c).getString(k, "") ?: ""
+    fun putStr(c: Context, k: String, v: String) { p(c).edit().putString(k, v).apply() }
+
     // ---- riwayat
     fun history(c: Context): List<BoostHistory> {
         val raw = p(c).getString("hist", null) ?: return emptyList()

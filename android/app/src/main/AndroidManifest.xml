@@ -67,6 +67,13 @@
                 android:value="Memantau game yang dibuka untuk menerapkan profil Game Booster dan HUD" />
         </service>
         <activity
+            android:name=".GameSpaceActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape"
+            android:resizeableActivity="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
+        <activity
             android:name=".BoosterActivity"
             android:exported="false"
             android:launchMode="singleTop"
