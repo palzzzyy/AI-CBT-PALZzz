@@ -62,6 +62,7 @@ class BoosterActivity : Activity() {
     private var hPing: TextView? = null
     private var focusState: TextView? = null
     private var aiState: TextView? = null
+    private var aicState: TextView? = null
     private var musicTitle: TextView? = null
     private var musicPlay: TextView? = null
     private var cacheText: TextView? = null
@@ -110,7 +111,7 @@ class BoosterActivity : Activity() {
         content.removeAllViews()
         scroll.scrollTo(0, 0)
         hStatus = null; hAppMem = null; hGauge = null; hRam = null; hCpu = null; hPing = null
-        focusState = null; aiState = null; musicTitle = null; musicPlay = null; cacheText = null
+        focusState = null; aiState = null; aicState = null; musicTitle = null; musicPlay = null; cacheText = null
         bGauge = null; bState = null; bEst = null; bW = null; bT = null; bA = null; bH = null; bChart = null; bStatus = null
     }
 
@@ -377,6 +378,22 @@ class BoosterActivity : Activity() {
         cr.addView(c2, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = dp(6) })
         content.addView(cr, lp(8))
 
+        // AI Control Game
+        val aic = vbox().apply {
+            background = Ui.ripple(this@BoosterActivity, Ui.gradient(this@BoosterActivity, Ui.tint(Ui.PRIMARY, 0x40), Ui.tint(Ui.SECONDARY, 0x26), 18), 18)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            isClickable = true
+            setOnClickListener { startActivity(Intent(this@BoosterActivity, AiControlActivity::class.java)) }
+        }
+        val aicTop = hbox()
+        aicTop.addView(txt("🤖 AI CONTROL GAME", 15f, Ui.TEXT, true), w1())
+        val aicPill = Ui.pill(this, "INACTIVE", Ui.TEXT2)
+        aicState = aicPill
+        aicTop.addView(aicPill)
+        aic.addView(aicTop)
+        aic.addView(txt("Pantau interaksi layar saat main Free Fire / MLBB dan dapatkan pengingat saat tidak aktif", 12f, Ui.TEXT2).apply { setPadding(0, dp(4), 0, 0) })
+        content.addView(aic, lp(12))
+
         // musik AURALYX
         val mc = Ui.card(this)
         mc.addView(txt("🎵 AURALYX", 13f, Ui.SECONDARY, true))
@@ -474,6 +491,10 @@ class BoosterActivity : Activity() {
     }
 
     private fun refreshControls() {
+        aicState?.let {
+            val on = AiControlService.running
+            Ui.setPill(this, it, if (on) "● ACTIVE" else "○ INACTIVE", if (on) Ui.OK else Ui.TEXT2)
+        }
         focusState?.let {
             val on = BoosterEngine.hasDnd(this) && BoosterEngine.dndFilter(this) > NotificationManager.INTERRUPTION_FILTER_ALL
             it.text = if (on) "[ ON ]" else "[ OFF ]"

@@ -119,3 +119,63 @@ Ketuk bola saat main: panel samping bertema emas.
 - Perform: mode Hemat / Seimbang / Rise, statistik, Speed up, Balik normal.
 - Display: FPS HUD, Crosshair, Lampu atmosfer, Anti salah sentuh, Kunci kecerahan, Refresh rate.
 - "Tanpa banner" memakai ADB (heads_up_notifications_enabled) dan dikembalikan otomatis saat game ditutup.
+
+## Cloud Phone
+Menu "☁️ CLOUD PHONE" di halaman Fitur: pintasan ke Redfinger, UgPhone, dan VMOS Cloud (buka aplikasi bila terpasang,
+pasang dari Play Store, atau buka situs web), plus daftar layanan cloud phone milik sendiri (nama + link/nama aplikasi).
+
+## Cloud Phone dari HP kedua
+Cloud Phone → "HP kedua milikku": HP Android bekas dijadikan cloud phone lewat ADB nirkabel (pairing kode + sambung).
+- Pasang APK dari penyimpanan HP ini ke HP kedua, buka/stop/hapus aplikasi, "Jaga" (kecualikan dari penghemat baterai).
+- Layar HP kedua tampil live (±1–3 fps, tergantung Wi-Fi) dan bisa diketuk/digeser; tombol Kembali/Beranda/Terbaru, Ketik, Bangunkan.
+- "Kunci port 5555" agar port tidak berubah. Dari luar rumah: pasang Tailscale di kedua HP dan pakai IP Tailscale.
+- Game tetap berjalan di HP kedua walau aplikasi ini ditutup. APK split/XAPK belum didukung.
+
+## AI Control Game (Game Booster) — v3.0
+Pendamping AI di Game Booster untuk Free Fire, Free Fire MAX, dan Mobile Legends: Bang Bang.
+Membuka: Game Space > BOOSTER > kartu "🤖 AI CONTROL GAME", atau Game Space Center > "AI Control Game".
+
+Cara kerja:
+- Sensor sentuh: jendela overlay 1x1 piksel dengan `FLAG_WATCH_OUTSIDE_TOUCH` (API resmi WindowManager).
+  Sistem hanya memberi tahu "ada sentuhan" tanpa koordinat; sentuhan tetap sampai ke game seperti biasa.
+- Status game: `UsageStatsManager` (Akses Penggunaan) untuk tahu game mana yang sedang di layar.
+- Bila tidak ada sentuhan selama 30/45/60 detik: notifikasi pengingat + getar + banner (tidak bisa disentuh).
+  Diulang tiap kelipatan interval, maks 5x. Begitu layar disentuh lagi, pengingat berhenti otomatis.
+- Layar mati/terkunci atau game ditutup: pemantauan dijeda. Opsi berhenti otomatis setelah 3 menit game tidak dibuka.
+
+Yang TIDAK dilakukan: mengirim input/sentuhan otomatis, menghindari sistem AFK, memory injection, modifikasi APK, root.
+
+Izin:
+- Tampil di atas aplikasi lain (wajib): sensor sentuh + banner pengingat.
+- Akses Penggunaan (disarankan): mendeteksi Free Fire/MLBB di layar. Tanpa ini semua layar dipantau.
+- Notifikasi (disarankan, Android 13+ diminta saat runtime): pengingat dan status layanan.
+- VIBRATE (otomatis, tanpa dialog): getar pengingat.
+
+Keterbatasan:
+- Input dari gamepad/keyboard fisik tidak terhitung sebagai interaksi (sistem tidak memberi tahu aplikasi lain).
+- Beberapa mode game bawaan HP (Game Turbo, Game Space vendor) bisa menyembunyikan overlay/heads-up;
+  matikan pemblokiran notifikasi/overlay di mode game HP bila pengingat tidak muncul.
+- Penghemat baterai agresif (MIUI/ColorOS/dll) bisa mematikan layanan: set aplikasi ke "Tanpa batasan".
+
+### Pembaruan AI Control Game v3.1
+- Deteksi aktivitas multi-sinyal: sentuhan layar + tombol gamepad/keyboard + joystick analog (Android 15+)
+  lewat layanan Aksesibilitas pengamat "AI Control Game - Sensor Kontroler" (opsional, tidak menahan tombol,
+  tidak mengirim input, tidak membaca layar, kode tombol tidak disimpan).
+- Deteksi gamepad terhubung/terputus (InputManager) + indikator aktivitas joystick di panel.
+- Idle Activity Assistant: tahap "MUNGKIN IDLE" dengan toleransi joystick (0/+10/+20 dtk), peringatan awal 10 dtk
+  (opsional), pengingat bertingkat dengan penghitung lama idle di notifikasi, hitung mundur tindakan berikutnya,
+  statistik sesi (episode idle, total & terlama), dan ringkasan sesi di log saat berhenti.
+- Notifikasi otomatis dibatalkan oleh sinyal apa pun (sentuhan, tombol, joystick). Saat Mode Fokus (Jangan Ganggu)
+  aktif, pengingat tetap dikirim lewat banner + getar.
+- Log aktivitas real-time (didorong langsung dari layanan, label LIVE).
+
+Catatan: joystick virtual di layar FF/MLBB adalah bagian dari game dan tidak bisa dibaca aplikasi lain. Android
+hanya melaporkan sentuhan baru, bukan jari yang terus ditahan; karena itu ada Toleransi joystick.
+
+### Pembaruan AI Control Game v3.2 — dukungan Android 14 ke bawah
+Joystick analog tidak bisa diamati tanpa "mengambilnya" dari game sebelum Android 15, jadi diganti cara aman:
+- Android 8–14: tombol gamepad/keyboard (lewat sensor kontroler), konfirmasi "tekan tombol apa saja" di tahap
+  MUNGKIN IDLE, dan toleransi otomatis +15 dtk saat gamepad terhubung tanpa analog/sensor gerak.
+- Android 12–14 (dan 15+): sensor gerak kontroler (giroskop/akselerometer gamepad seperti DualShock 4/DualSense)
+  lewat InputDevice.getSensorManager(). Tanpa izin tambahan, tidak menyentuh input game.
+- Panel menampilkan kemampuan deteksi sesuai versi Android HP.

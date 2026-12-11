@@ -11,8 +11,8 @@ android {
         applicationId = "com.wabot.ai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "2.9"
+        versionCode = 13
+        versionName = "3.2"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

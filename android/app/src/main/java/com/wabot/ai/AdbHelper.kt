@@ -45,6 +45,13 @@ object AdbHelper {
     @Synchronized
     private fun manager(c: Context): AbsAdbConnectionManager {
         mgr?.let { return it }
+        val (key, cert) = keys(c)
+        return Manager(key, cert).also { mgr = it }
+    }
+
+    /** Kunci RSA + sertifikat aplikasi (dipakai juga untuk ADB ke HP kedua / Cloud Phone). */
+    @Synchronized
+    fun keys(c: Context): Pair<PrivateKey, Certificate> {
         val keyFile = File(c.filesDir, "adb_key.pk8")
         val certFile = File(c.filesDir, "adb_cert.der")
         val key: PrivateKey
@@ -65,7 +72,7 @@ object AdbHelper {
             keyFile.writeBytes(key.encoded)
             certFile.writeBytes(cert.encoded)
         }
-        return Manager(key, cert).also { mgr = it }
+        return Pair(key, cert)
     }
 
     @Volatile var needsPairing: Boolean = false

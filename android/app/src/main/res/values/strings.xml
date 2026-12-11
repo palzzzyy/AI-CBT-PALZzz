@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="click_service_desc">Dipakai fitur Auto Klicker dan Auto Shift AI PALZzz untuk mengetuk dan menggeser layar atas perintahmu. Layanan ini tidak membaca isi layar.</string>
+    <string name="ai_input_service_desc">Sensor kontroler AI Control Game. Hanya mengamati ada tidaknya tombol gamepad/keyboard dan gerakan joystick (Android 15+) saat AI Control Game berjalan, agar kamu tidak dianggap tidak aktif. Tombol tetap diteruskan ke game, tidak ada input yang dikirim, isi layar tidak dibaca, dan kode tombol tidak disimpan.</string>
 </resources>

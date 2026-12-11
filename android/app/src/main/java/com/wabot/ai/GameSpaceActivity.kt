@@ -55,7 +55,8 @@ class GameSpaceActivity : Activity() {
         private val SECTIONS = listOf(
             "Pencapaian Game" to CIcon.TROPHY, "Pengaturan Jaringan" to CIcon.GLOBE, "Pengaturan Layar" to CIcon.SCREEN,
             "Anti Gangguan" to CIcon.BELL_OFF, "Anti Salah Sentuh" to CIcon.BLOCK, "Koneksi Periferal" to CIcon.PAD,
-            "Atmosfer Kompetitif" to CIcon.BULB, "Wallpaper Game Space" to CIcon.IMAGE, "Umum" to CIcon.GEAR
+            "Atmosfer Kompetitif" to CIcon.BULB, "Wallpaper Game Space" to CIcon.IMAGE, "AI Control Game" to CIcon.HEX,
+            "Umum" to CIcon.GEAR
         )
         private val DOTS = intArrayOf(Color.parseColor("#FFE5173F"), Color.parseColor("#FF3D7BFF"), Color.parseColor("#FFFFC23D"), Color.parseColor("#FFC9C3FF"))
     }
@@ -1005,6 +1006,7 @@ class GameSpaceActivity : Activity() {
             5 -> secPeriph(b)
             6 -> secLed(b)
             7 -> secWall(b)
+            8 -> secAiControl(b)
             else -> secGeneral(b)
         }
         (b.parent as? ScrollView)?.scrollTo(0, 0)
@@ -1287,6 +1289,20 @@ class GameSpaceActivity : Activity() {
         pc.addView(txt("Beri setiap game foto sendiri (lewat Control Panel game → Atmosfer).", 13f, GsColor.TEXT2), vlp(4))
         pr.addView(pc, w1()); pr.addView(icon(CIcon.CHEV, GsColor.TEXT2, 18))
         b.addView(pr)
+    }
+
+    private fun secAiControl(b: LinearLayout) {
+        note(b, "Pendamping AI saat main Free Fire / Mobile Legends: memantau interaksi layar dan mengingatkanmu bila tidak aktif. AI tidak mengirim input otomatis dan tidak mengubah game.")
+        val on = AiControlService.running
+        header(b, "Status AI: " + (if (on) "Active • ${AiControlService.stateLabel(AiControlService.state)}" else "Inactive") +
+            " • interval ${AiControlStore.interval(this)} detik")
+        b.addView(switchRow("AI Control Game", "Saklar utama fitur", AiControlStore.enabled(this)) {
+            AiControlStore.setEnabled(this, it)
+            if (!it) AiControlService.stop(this)
+            ui.postDelayed({ if (section == 8) showSection(8) }, 400)
+        })
+        line(b)
+        btn(b, "Buka panel AI Control Game") { startActivity(Intent(this, AiControlActivity::class.java)) }
     }
 
     private fun secGeneral(b: LinearLayout) {

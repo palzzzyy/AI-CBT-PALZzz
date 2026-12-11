@@ -451,6 +451,9 @@ class MainActivity : Activity() {
         box.addView(Ui.button(this, "🎮 GAME SPACE", Ui.round(this, Ui.CARD, 16, Ui.PRIMARY, 1), Ui.PRIMARY) {
             startActivity(Intent(this, GameSpaceActivity::class.java))
         })
+        box.addView(Ui.button(this, "☁️ CLOUD PHONE", Ui.round(this, Ui.CARD, 16, Ui.PRIMARY, 1), Ui.PRIMARY) {
+            startActivity(Intent(this, CloudPhoneActivity::class.java))
+        })
         box.addView(Ui.button(this, "🎵 AURALYX Music Player", Ui.round(this, Ui.CARD, 16, Ui.SECONDARY, 1), Ui.SECONDARY) {
             startActivity(Intent(this, AuralyxActivity::class.java))
         })
